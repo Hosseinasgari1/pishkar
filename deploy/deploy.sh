@@ -7,6 +7,18 @@ FRONTEND_DIR="$APP_DIR/frontend"
 VENV_DIR="$BACKEND_DIR/.venv"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
+if [ -f "$APP_DIR/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "$APP_DIR/.env"
+  set +a
+elif [ -f "$BACKEND_DIR/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "$BACKEND_DIR/.env"
+  set +a
+fi
+
 echo "==> [1/6] Setting up Python virtualenv & backend dependencies..."
 if [ ! -d "$VENV_DIR" ]; then
   "$PYTHON_BIN" -m venv "$VENV_DIR"
@@ -47,7 +59,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "
   fi
   echo "Restarted pishkar-backend service."
 else
-  echo "Note: pishkar-backend.service not installed yet. See README.md for Nginx & systemd setup."
+  echo "Note: pishkar-backend.service not installed yet. Run deploy/setup_server.sh to configure Nginx & systemd."
 fi
 
 echo "Done! Bare-metal deployment build finished in $APP_DIR"

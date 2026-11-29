@@ -100,7 +100,16 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ## استقرار مستقیم روی سرور بدون Docker (Ubuntu / Linux + Nginx + Systemd)
 
-اگر روی سرور Docker نصب نیست، می‌توانید بک‌اند را با **Gunicorn** و فرانت‌اند بیلدشده را مستقیم با **Nginx** سرو کنید (قابل اجرا هم با PostgreSQL محلی و هم با SQLite):
+اگر روی سرور Docker نصب نیست، کافی است **همین یک دستور** را با `sudo` روی سرور اجرا کنید تا پیش‌نیازها (Python، Node.js 22، Nginx)، فایل `.env`، دیتابیس، بیلد فرانت‌اند و سرویس‌های `systemd` به‌صورت خودکار نصب و اجرا شوند:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Hosseinasgari1/pishkar/main/deploy/setup_server.sh | sudo bash
+```
+
+> اگر دامنه یا پورت خاص (غیر از `80`) دارید:
+> `curl -fsSL https://raw.githubusercontent.com/Hosseinasgari1/pishkar/main/deploy/setup_server.sh | sudo bash -s -- yourdomain.com 80`
+
+یا اگر دوست دارید مراحل را به‌صورت دستی کنترل کنید:
 
 ### ۱. نصب پیش‌نیازها روی سرور (Ubuntu/Debian)
 
