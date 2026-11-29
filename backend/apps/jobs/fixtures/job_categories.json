@@ -1,0 +1,53 @@
+[
+  {
+    "model": "jobs.jobcategoryconfig",
+    "pk": 1,
+    "fields": {
+      "category": 19,
+      "is_active": true,
+      "sort_order": 1
+    }
+  },
+  {
+    "model": "jobs.categorymetric",
+    "pk": 1,
+    "fields": {
+      "category": 19,
+      "key": "project_type",
+      "label": "نوع پروژه",
+      "field_type": "select",
+      "options": ["وب‌سایت", "اپلیکیشن موبایل", "اتوماسیون و اسکریپت", "رفع باگ و توسعه"],
+      "placeholder": "نوع پروژه را انتخاب کنید",
+      "is_required": false,
+      "sort_order": 1
+    }
+  },
+  {
+    "model": "jobs.categorymetric",
+    "pk": 2,
+    "fields": {
+      "category": 19,
+      "key": "technology",
+      "label": "تکنولوژی یا زبان مورد نظر",
+      "field_type": "text",
+      "options": [],
+      "placeholder": "مثلاً Python، Django، React",
+      "is_required": false,
+      "sort_order": 2
+    }
+  },
+  {
+    "model": "jobs.categorymetric",
+    "pk": 3,
+    "fields": {
+      "category": 19,
+      "key": "estimated_budget",
+      "label": "بودجه تقریبی",
+      "field_type": "text",
+      "options": [],
+      "placeholder": "مثلاً ۱۰ تا ۲۰ میلیون تومان",
+      "is_required": false,
+      "sort_order": 3
+    }
+  }
+]

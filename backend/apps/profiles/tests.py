@@ -1,0 +1,287 @@
+from io import BytesIO
+import tempfile
+
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django.urls import reverse
+from PIL import Image
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import User
+from apps.profiles.models import EmployerProfile, SkillCategory, WorkerProfile
+
+
+class MeAndProfileTests(APITestCase):
+    fixtures = ["skill_categories.json"]
+
+    def setUp(self):
+        cache.clear()
+        self.me_url = reverse("me-detail")
+        self.role_url = reverse("me-role")
+        self.profile_url = reverse("me-profile")
+        self.skills_url = reverse("skill-categories")
+        self.login_url = reverse("auth-login")
+
+        self.user = User.objects.create_user(
+            username="worker1",
+            phone="09121234567",
+            password="StrongPassword!123",
+            is_active=True,
+            is_phone_verified=True,
+        )
+
+    def _authenticate(self, user: User | None = None):
+        target = user or self.user
+        res = self.client.post(
+            self.login_url,
+            {"username": target.username, "password": "StrongPassword!123"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.data['access']}")
+
+    def test_me_endpoints_require_authentication(self):
+        self.assertEqual(self.client.get(self.me_url).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.patch(self.me_url, {}).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(
+            self.client.post(self.role_url, {"role": "worker"}).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.assertEqual(
+            self.client.get(self.profile_url).status_code, status.HTTP_401_UNAUTHORIZED
+        )
+        self.assertEqual(
+            self.client.patch(self.profile_url, {}).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_role_can_be_selected_once_and_not_changed_afterward(self):
+        self._authenticate()
+
+        first_res = self.client.post(self.role_url, {"role": "worker"}, format="json")
+        self.assertEqual(first_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(first_res.data["user"]["role"], "worker")
+        self.assertTrue(WorkerProfile.objects.filter(user=self.user).exists())
+
+        # Second attempt via /api/me/role/ must be rejected
+        second_res = self.client.post(self.role_url, {"role": "employer"}, format="json")
+        self.assertEqual(second_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Attempt via PATCH /api/me/ must also be rejected
+        patch_me_res = self.client.patch(self.me_url, {"role": "employer"}, format="json")
+        self.assertEqual(patch_me_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.role, "worker")
+
+    def test_worker_profile_completion_with_skills_modes_location_and_avatar(self):
+        self._authenticate()
+
+        # Onboarding without national_code must be rejected
+        missing_nc = self.client.patch(
+            self.profile_url,
+            {"full_name": "رضا محمدی", "city": "تهران"},
+            format="json",
+        )
+        self.assertEqual(missing_nc.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Invalid check digit or repeated digits must be rejected
+        bad_nc = self.client.patch(
+            self.profile_url,
+            {"full_name": "رضا محمدی", "national_code": "1111111111"},
+            format="json",
+        )
+        self.assertEqual(bad_nc.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid Persian digits national_code + full_name completes onboarding
+        base_res = self.client.patch(
+            self.profile_url,
+            {
+                "full_name": "رضا محمدی",
+                "national_code": "۰۰۸۴۵۷۵۹۴۸",
+                "city": "تهران",
+                "company_name": "توسعه‌گر",
+            },
+            format="json",
+        )
+        self.assertEqual(base_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(base_res.data["is_completed"])
+        self.assertEqual(base_res.data["national_code"], "0084575948")
+        self.assertFalse(base_res.data["worker_completed"])
+        self.assertEqual(base_res.data["employer_profile"]["company_name"], "توسعه‌گر")
+
+        # Updating worker skills without work_modes fails
+        incomplete_worker = self.client.patch(
+            self.profile_url,
+            {"skill_ids": [SkillCategory.objects.filter(parent__isnull=False).first().id]},
+            format="json",
+        )
+        self.assertEqual(incomplete_worker.status_code, status.HTTP_400_BAD_REQUEST)
+
+        skills = list(SkillCategory.objects.filter(parent__isnull=False)[:2])
+        self.assertGreaterEqual(len(skills), 2)
+
+        img_io = BytesIO()
+        Image.new("RGB", (32, 32), color="blue").save(img_io, format="PNG")
+        avatar_file = SimpleUploadedFile(
+            "avatar.png", img_io.getvalue(), content_type="image/png"
+        )
+
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                complete = self.client.patch(
+                    self.profile_url,
+                    {
+                        "full_name": "رضا محمدی",
+                        "city": "تهران",
+                        "bio": "برق‌کار با سابقه",
+                        "skill_ids": f"[{skills[0].id}, {skills[1].id}]",
+                        "work_modes": '["onsite", "remote"]',
+                        "location": '{"lat": 35.6892, "lng": 51.3890}',
+                        "avatar": avatar_file,
+                    },
+                    format="multipart",
+                )
+        self.assertEqual(complete.status_code, status.HTTP_200_OK)
+        self.assertTrue(complete.data["is_completed"])
+        self.assertTrue(complete.data["worker_completed"])
+        self.assertEqual(complete.data["national_code"], "0084575948")
+        self.assertEqual(complete.data["full_name"], "رضا محمدی")
+        self.assertEqual(len(complete.data["worker_profile"]["skill_ids"]), 2)
+        self.assertEqual(
+            complete.data["worker_profile"]["work_modes"], ["onsite", "remote"]
+        )
+        self.assertAlmostEqual(complete.data["worker_profile"]["location"]["lat"], 35.6892)
+        self.assertIsNotNone(complete.data["avatar"])
+
+        me_res = self.client.get(self.me_url)
+        self.assertEqual(me_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(me_res.data["profile_completed"])
+        self.assertTrue(me_res.data["worker_profile_completed"])
+
+    def test_employer_profile_completion_with_optional_company(self):
+        employer = User.objects.create_user(
+            username="employer1",
+            phone="09127654321",
+            password="StrongPassword!123",
+            is_active=True,
+            is_phone_verified=True,
+        )
+        self._authenticate(employer)
+
+        res = self.client.patch(
+            self.profile_url,
+            {
+                "full_name": "سارا احمدی",
+                "national_code": "0012345679",
+                "city": "اصفهان",
+                "bio": "مدیر پروژه ساختمانی",
+                "company_name": "سازه گستر",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data["is_completed"])
+        self.assertEqual(res.data["national_code"], "0012345679")
+        self.assertEqual(res.data["employer_profile"]["company_name"], "سازه گستر")
+
+        # Duplicate national_code for another user must be rejected
+        self._authenticate(self.user)
+        dup_res = self.client.patch(
+            self.profile_url,
+            {"full_name": "کاربر تکراری", "national_code": "0012345679"},
+            format="json",
+        )
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_skills_endpoint_returns_tree_from_fixture(self):
+        res = self.client.get(self.skills_url)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(res.data), 4)
+        self.assertTrue(any(len(cat["children"]) > 0 for cat in res.data))
+
+    def test_profile_cover_headline_and_portfolio_crud(self):
+        self._authenticate(self.user)
+
+        def _make_png(name: str, color: str = "blue") -> SimpleUploadedFile:
+            img_io = BytesIO()
+            Image.new("RGB", (32, 32), color=color).save(img_io, format="PNG")
+            return SimpleUploadedFile(name, img_io.getvalue(), content_type="image/png")
+
+        portfolio_url = reverse("me-portfolio")
+
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                patch_res = self.client.patch(
+                    self.profile_url,
+                    {
+                        "full_name": "رضا محمدی",
+                        "national_code": "0084575948",
+                        "headline": "برق‌کار حرفه‌ای ساختمان",
+                        "bio": "اجرای صفر تا صد برق‌کشی هوشمند",
+                        "city": "تهران",
+                        "cover_image": _make_png("cover.png", "navy"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(patch_res.data["headline"], "برق‌کار حرفه‌ای ساختمان")
+                self.assertIsNotNone(patch_res.data["cover_image"])
+
+                work_res = self.client.post(
+                    portfolio_url,
+                    {
+                        "kind": "portfolio",
+                        "title": "نصب تابلو برق صنعتی",
+                        "image": _make_png("work1.png", "green"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(work_res.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(work_res.data["kind"], "portfolio")
+                self.assertEqual(work_res.data["title"], "نصب تابلو برق صنعتی")
+                work_id = work_res.data["id"]
+
+                product_res = self.client.post(
+                    portfolio_url,
+                    {
+                        "kind": "product",
+                        "title": "کلید هوشمند وای‌فای",
+                        "price": 1850000,
+                        "image": _make_png("product1.png", "orange"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(product_res.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(product_res.data["kind"], "product")
+                self.assertEqual(product_res.data["price"], 1850000)
+
+                profile_res = self.client.get(self.profile_url)
+                self.assertEqual(profile_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(len(profile_res.data["portfolio_items"]), 2)
+
+                other_user = User.objects.create_user(
+                    username="other_worker",
+                    phone="09129998877",
+                    password="StrongPassword!123",
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                self._authenticate(other_user)
+                forbidden_del = self.client.delete(
+                    reverse("me-portfolio-delete", args=[work_id])
+                )
+                self.assertEqual(forbidden_del.status_code, status.HTTP_404_NOT_FOUND)
+
+                self._authenticate(self.user)
+                own_del = self.client.delete(
+                    reverse("me-portfolio-delete", args=[work_id])
+                )
+                self.assertEqual(own_del.status_code, status.HTTP_204_NO_CONTENT)
+
+                after_res = self.client.get(self.profile_url)
+                self.assertEqual(after_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(len(after_res.data["portfolio_items"]), 1)
+                self.assertEqual(after_res.data["portfolio_items"][0]["kind"], "product")

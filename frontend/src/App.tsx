@@ -1,0 +1,174 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import { getNextRequiredRoute, ProtectedRoute } from './auth/ProtectedRoute';
+import { DashboardPage } from './pages/DashboardPage';
+import { EmployerRequestDetailPage } from './pages/EmployerRequestDetailPage';
+import { ExploreJobDetailPage } from './pages/ExploreJobDetailPage';
+import { ExploreJobsPage } from './pages/ExploreJobsPage';
+import { LoginPage } from './pages/LoginPage';
+import { MyJobsHubPage } from './pages/MyJobsHubPage';
+import { NewRequestPage } from './pages/NewRequestPage';
+import { ProfileOnboardingPage } from './pages/ProfileOnboardingPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { RegisterPage } from './pages/RegisterPage';
+import { VerifyOtpPage } from './pages/VerifyOtpPage';
+import { WorkerInviteDetailPage } from './pages/WorkerInviteDetailPage';
+
+function RootRedirect() {
+  const { user, isBootstrapping, pendingPhone } = useAuth();
+
+  if (isBootstrapping) {
+    return (
+      <div className="page-shell">
+        <div className="auth-card loading-card">
+          <div className="spinner" aria-hidden="true" />
+          <p>در حال بارگذاری...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return <Navigate to={getNextRequiredRoute(user, pendingPhone)} replace />;
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<RootRedirect />} />
+
+          <Route
+            path="/register"
+            element={
+              <ProtectedRoute stage="guest">
+                <RegisterPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/verify"
+            element={
+              <ProtectedRoute stage="verify">
+                <VerifyOtpPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/login"
+            element={
+              <ProtectedRoute stage="guest">
+                <LoginPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/onboarding/profile"
+            element={
+              <ProtectedRoute stage="profile">
+                <ProfileOnboardingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/onboarding/role"
+            element={<Navigate to="/onboarding/profile" replace />}
+          />
+
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/jobs/search"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <ExploreJobsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/jobs/inbox"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <ExploreJobsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/jobs/explore/:jobId"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <ExploreJobDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/my-jobs"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <MyJobsHubPage defaultTab="employer" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/requests"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <MyJobsHubPage defaultTab="employer" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/jobs/my"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <MyJobsHubPage defaultTab="worker" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/requests/new"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <NewRequestPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/requests/:id"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <EmployerRequestDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/jobs/:inviteId"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <WorkerInviteDetailPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;

@@ -1,0 +1,199 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Briefcase,
+  Download,
+  Home,
+  Plus,
+  Search,
+  ShieldCheck,
+  User as UserIcon,
+} from 'lucide-react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { jobsApi } from '../api/jobsApi';
+import { useAuth } from '../auth/AuthContext';
+import { usePwaInstall } from '../auth/usePwaInstall';
+
+interface AppShellProps {
+  title?: string;
+  subtitle?: string;
+  headerAction?: React.ReactNode;
+  hideTopBar?: boolean;
+  hidePageHeader?: boolean;
+  flush?: boolean;
+  children: React.ReactNode;
+}
+
+export function AppShell({
+  title,
+  subtitle,
+  headerAction,
+  hideTopBar = false,
+  hidePageHeader = false,
+  flush = false,
+  children,
+}: AppShellProps) {
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  const { canInstall, triggerInstall } = usePwaInstall();
+
+  const [workerPendingCount, setWorkerPendingCount] = useState(0);
+  const [employerActionCount, setEmployerActionCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    async function refreshBadges() {
+      try {
+        const [inbox, list] = await Promise.all([
+          jobsApi.getInvites(),
+          jobsApi.listRequests(),
+        ]);
+        if (!active) return;
+        setWorkerPendingCount(inbox.pending_count);
+        setEmployerActionCount(
+          list.filter((item) => item.status === 'searching' && item.accepted_count > 0).length
+        );
+      } catch {
+        // Silent fallback on transient network issues
+      }
+    }
+
+    void refreshBadges();
+    const timer = window.setInterval(() => {
+      void refreshBadges();
+    }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const isSearchActive =
+    pathname === '/jobs/search' ||
+    pathname === '/jobs/inbox' ||
+    pathname.startsWith('/jobs/explore/');
+
+  const isMyJobsActive =
+    pathname === '/my-jobs' ||
+    pathname === '/requests' ||
+    pathname === '/jobs/my' ||
+    (pathname.startsWith('/requests/') && pathname !== '/requests/new') ||
+    (pathname.startsWith('/jobs/') &&
+      pathname !== '/jobs/search' &&
+      pathname !== '/jobs/inbox' &&
+      !pathname.startsWith('/jobs/explore/'));
+
+  return (
+    <div className="pwa-layout">
+      {!hideTopBar && (
+        <header className="pwa-topbar">
+          <div className="pwa-topbar-inner">
+            <Link to="/dashboard" className="pwa-brand">
+              <span className="brand-badge brand-badge--gradient">
+                <ShieldCheck size={20} />
+              </span>
+              <div>
+                <span className="brand-name">پیشکار</span>
+                <span className="brand-tag">کارفرما و نیروی کار در یک حساب</span>
+              </div>
+            </Link>
+
+            <div className="pwa-topbar-actions">
+              {canInstall && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => void triggerInstall()}
+                >
+                  <Download size={15} />
+                  <span>نصب اپ</span>
+                </button>
+              )}
+              <Link to="/profile" className="topbar-user-pill" title="پروفایل کاربری">
+                <UserIcon size={15} />
+                <span>{user?.username}</span>
+              </Link>
+            </div>
+          </div>
+        </header>
+      )}
+
+      <main className={`pwa-main ${flush ? 'pwa-main--flush' : ''}`}>
+        {!hidePageHeader && (title || subtitle || headerAction) && (
+          <div className="pwa-page-header">
+            <div>
+              {title && <h1 className="pwa-page-title">{title}</h1>}
+              {subtitle && <p className="pwa-page-subtitle">{subtitle}</p>}
+            </div>
+            {headerAction && <div>{headerAction}</div>}
+          </div>
+        )}
+
+        <div className="pwa-content">{children}</div>
+      </main>
+
+      <nav className="bottom-nav" aria-label="ناوبری پایین صفحه">
+        <div className="bottom-nav-inner bottom-nav-inner--5">
+          <NavLink
+            to="/dashboard"
+            className={({ isActive }) => `bottom-tab ${isActive ? 'is-active' : ''}`}
+          >
+            <span className="bottom-tab-icon">
+              <Home size={20} />
+            </span>
+            <span className="bottom-tab-label">خانه</span>
+          </NavLink>
+
+          <Link
+            to="/jobs/search"
+            className={`bottom-tab ${isSearchActive ? 'is-active' : ''}`}
+          >
+            <span className="bottom-tab-icon">
+              <Search size={20} />
+              {workerPendingCount > 0 && (
+                <span className="bottom-tab-badge">{workerPendingCount}</span>
+              )}
+            </span>
+            <span className="bottom-tab-label">جستجو</span>
+          </Link>
+
+          <NavLink
+            to="/requests/new"
+            aria-label="ثبت کار"
+            title="ثبت کار"
+            className={({ isActive }) =>
+              `bottom-tab bottom-tab--center-cta ${isActive ? 'is-active' : ''}`
+            }
+          >
+            <span className="bottom-cta-circle">
+              <Plus size={24} strokeWidth={2.5} />
+            </span>
+          </NavLink>
+
+          <Link
+            to="/my-jobs"
+            className={`bottom-tab ${isMyJobsActive ? 'is-active' : ''}`}
+          >
+            <span className="bottom-tab-icon">
+              <Briefcase size={20} />
+              {employerActionCount > 0 && (
+                <span className="bottom-tab-badge">{employerActionCount}</span>
+              )}
+            </span>
+            <span className="bottom-tab-label">کارهای من</span>
+          </Link>
+
+          <NavLink
+            to="/profile"
+            className={({ isActive }) => `bottom-tab ${isActive ? 'is-active' : ''}`}
+          >
+            <span className="bottom-tab-icon">
+              <UserIcon size={20} />
+            </span>
+            <span className="bottom-tab-label">پروفایل</span>
+          </NavLink>
+        </div>
+      </nav>
+    </div>
+  );
+}

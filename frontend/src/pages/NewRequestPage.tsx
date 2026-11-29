@@ -1,0 +1,583 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Calendar,
+  Clock,
+  Image as ImageIcon,
+  Minus,
+  Paperclip,
+  Plus,
+  Send,
+  Video,
+  X,
+  Zap,
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { extractApiErrorMessage } from '../api/client';
+import { jobsApi } from '../api/jobsApi';
+import { JobCategory, JobMediaItem, JobWorkMode } from '../api/types';
+import { AppShell } from '../components/AppShell';
+import { LocationPickerCard } from '../components/IranMapPicker';
+import {
+  dateToJalali,
+  formatJalaliDisplay,
+  JalaliDate,
+  jalaliToDate,
+  toPersianDigits,
+} from '../components/jalali';
+import { WORK_MODE_OPTIONS } from '../components/jobLabels';
+import {
+  JalaliDateWheelModal,
+  TimeValue,
+  TimeWheelModal,
+} from '../components/WheelPicker';
+
+const MAX_IMAGES = 5;
+const MAX_VIDEOS = 1;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+
+interface PendingLocalMedia {
+  localId: string;
+  file: File;
+  kind: 'image' | 'video';
+  previewUrl: string;
+}
+
+export function NewRequestPage() {
+  const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [categories, setCategories] = useState<JobCategory[]>([]);
+  const [isLoadingCats, setIsLoadingCats] = useState(true);
+
+  const [draftId, setDraftId] = useState<number | null>(null);
+  const [uploadedMedia, setUploadedMedia] = useState<JobMediaItem[]>([]);
+  const [pendingMedia, setPendingMedia] = useState<PendingLocalMedia[]>([]);
+
+  const [description, setDescription] = useState('');
+  const [categoryId, setCategoryId] = useState<number | ''>('');
+  const [workMode, setWorkMode] = useState<JobWorkMode>('remote');
+  const [startDate, setStartDate] = useState<JalaliDate | null>(null);
+  const [startTime, setStartTime] = useState<TimeValue | null>(null);
+  const [isDateModalOpen, setIsDateModalOpen] = useState(false);
+  const [isTimeModalOpen, setIsTimeModalOpen] = useState(false);
+  const [workersNeeded, setWorkersNeeded] = useState(1);
+  const [isUrgent, setIsUrgent] = useState(false);
+
+  const [address, setAddress] = useState('');
+  const [lat, setLat] = useState('');
+  const [lng, setLng] = useState('');
+
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    jobsApi
+      .getCategories()
+      .then((list) => {
+        if (!active) return;
+        setCategories(list);
+        if (list.length > 0) {
+          setCategoryId(list[0].id);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(extractApiErrorMessage(err, 'بارگذاری دسته‌بندی‌ها با خطا مواجه شد.'));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingCats(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const totalImages =
+    uploadedMedia.filter((m) => m.kind === 'image').length +
+    pendingMedia.filter((m) => m.kind === 'image').length;
+  const totalVideos =
+    uploadedMedia.filter((m) => m.kind === 'video').length +
+    pendingMedia.filter((m) => m.kind === 'video').length;
+
+  function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    setError(null);
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    let imgCount = totalImages;
+    let vidCount = totalVideos;
+    const nextPending: PendingLocalMedia[] = [];
+
+    for (const file of files) {
+      const isVideo = file.type.startsWith('video/');
+      const isImage = file.type.startsWith('image/');
+
+      if (!isImage && !isVideo) {
+        setError('فقط فایل‌های تصویر (jpeg/png/webp) یا ویدیو (mp4/webm) مجاز هستند.');
+        return;
+      }
+
+      if (isImage) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          setError('فرمت تصویر فقط باید jpeg، png یا webp باشد.');
+          return;
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          setError(`حجم تصویر «${file.name}» بیشتر از ۵ مگابایت است.`);
+          return;
+        }
+        if (imgCount >= MAX_IMAGES) {
+          setError(`حداکثر ${MAX_IMAGES} تصویر می‌توانید پیوست کنید.`);
+          return;
+        }
+        imgCount += 1;
+        nextPending.push({
+          localId: `${Date.now()}-${Math.random()}`,
+          file,
+          kind: 'image',
+          previewUrl: URL.createObjectURL(file),
+        });
+      } else {
+        if (!['video/mp4', 'video/webm'].includes(file.type)) {
+          setError('فرمت ویدیو فقط باید mp4 یا webm باشد.');
+          return;
+        }
+        if (file.size > MAX_VIDEO_BYTES) {
+          setError(`حجم ویدیو «${file.name}» بیشتر از ۵۰ مگابایت است.`);
+          return;
+        }
+        if (vidCount >= MAX_VIDEOS) {
+          setError(`حداکثر ${MAX_VIDEOS} ویدیو می‌توانید پیوست کنید.`);
+          return;
+        }
+        vidCount += 1;
+        nextPending.push({
+          localId: `${Date.now()}-${Math.random()}`,
+          file,
+          kind: 'video',
+          previewUrl: URL.createObjectURL(file),
+        });
+      }
+    }
+
+    setPendingMedia((prev) => [...prev, ...nextPending]);
+  }
+
+  function removePendingMedia(localId: string) {
+    setPendingMedia((prev) => {
+      const target = prev.find((item) => item.localId === localId);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.localId !== localId);
+    });
+  }
+
+  async function removeUploadedMedia(mediaId: number) {
+    if (!draftId) return;
+    setError(null);
+    try {
+      await jobsApi.deleteMedia(draftId, mediaId);
+      setUploadedMedia((prev) => prev.filter((m) => m.id !== mediaId));
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'حذف فایل با خطا مواجه شد.'));
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (isSubmitting) return;
+    setError(null);
+
+    if (!description.trim()) {
+      setError('لطفاً شرح درخواست کار را در کادر پیام بنویسید.');
+      return;
+    }
+
+    if (!categoryId) {
+      setError('دسته‌بندی کار انتخاب نشده است.');
+      return;
+    }
+
+    let latVal: number | null = null;
+    let lngVal: number | null = null;
+    if (lat.trim() || lng.trim()) {
+      const parsedLat = Number(lat.trim());
+      const parsedLng = Number(lng.trim());
+      if (
+        !lat.trim() ||
+        !lng.trim() ||
+        Number.isNaN(parsedLat) ||
+        Number.isNaN(parsedLng) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        parsedLng < -180 ||
+        parsedLng > 180
+      ) {
+        setError('مختصات جغرافیایی واردشده معتبر نیست.');
+        return;
+      }
+      latVal = parsedLat;
+      lngVal = parsedLng;
+    }
+
+    setIsSubmitting(true);
+
+    let computedStartAt: string | null = null;
+    if (startDate || startTime) {
+      const targetDate = startDate ?? dateToJalali(new Date());
+      const targetHour = startTime ? startTime.hour : 9;
+      const targetMinute = startTime ? startTime.minute : 0;
+      computedStartAt = jalaliToDate(targetDate, targetHour, targetMinute).toISOString();
+    }
+
+    const payload = {
+      description: description.trim(),
+      category: Number(categoryId),
+      metrics: {},
+      start_at: computedStartAt,
+      workers_needed: workersNeeded,
+      is_urgent: isUrgent,
+      work_mode: workMode,
+      lat: latVal,
+      lng: lngVal,
+      address: address.trim() || null,
+    };
+
+    try {
+      let currentDraftId = draftId;
+      if (currentDraftId === null) {
+        const created = await jobsApi.createRequest(payload);
+        currentDraftId = created.id;
+        setDraftId(created.id);
+      } else {
+        await jobsApi.updateRequest(currentDraftId, payload);
+      }
+
+      for (const item of [...pendingMedia]) {
+        const savedMedia = await jobsApi.uploadMedia(currentDraftId, item.file, item.kind);
+        setUploadedMedia((prev) => [...prev, savedMedia]);
+        setPendingMedia((prev) => prev.filter((p) => p.localId !== item.localId));
+        URL.revokeObjectURL(item.previewUrl);
+      }
+
+      await jobsApi.startSearch(currentDraftId);
+      navigate(`/requests/${currentDraftId}`, { replace: true });
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'ثبت درخواست کار با خطا مواجه شد.'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  const totalAttachments = totalImages + totalVideos;
+
+  return (
+    <AppShell
+      title="ثبت درخواست کار"
+      subtitle="درخواست خود را بنویسید، فایل ضمیمه کنید و سریع ارسال نمایید"
+    >
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {isLoadingCats ? (
+        <div className="panel-card loading-card">
+          <div className="spinner" aria-hidden="true" />
+          <p>در حال آماده‌سازی فرم...</p>
+        </div>
+      ) : (
+        <form className="form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+          {/* ۱: باکس متن شبیه تلگرام با دکمه پیوست داخلی */}
+          <div className="tg-composer">
+            <textarea
+              id="req-description"
+              rows={4}
+              className="tg-composer-textarea"
+              placeholder="شرح درخواست کار را بنویسید... (مثلاً طراحی وب‌سایت فروشگاهی، رفع خطای API یا نصب تجهیزات)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+
+            {(uploadedMedia.length > 0 || pendingMedia.length > 0) && (
+              <div className="tg-attachments-strip">
+                {uploadedMedia.map((item) => (
+                  <div key={`up-${item.id}`} className="tg-attach-chip">
+                    {item.kind === 'image' ? (
+                      <img src={item.url} alt="پیوست" className="tg-attach-thumb" />
+                    ) : (
+                      <video src={item.url} className="tg-attach-thumb" />
+                    )}
+                    <button
+                      type="button"
+                      className="tg-attach-remove"
+                      onClick={() => void removeUploadedMedia(item.id)}
+                      title="حذف پیوست"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+
+                {pendingMedia.map((item) => (
+                  <div key={item.localId} className="tg-attach-chip">
+                    {item.kind === 'image' ? (
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        className="tg-attach-thumb"
+                      />
+                    ) : (
+                      <div className="tg-attach-video-badge">
+                        <Video size={18} />
+                        <span>ویدیو</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="tg-attach-remove"
+                      onClick={() => removePendingMedia(item.localId)}
+                      title="حذف پیوست"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="tg-composer-toolbar">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                onChange={handleFilesSelected}
+              />
+
+              <button
+                type="button"
+                className="tg-attach-btn"
+                onClick={() => fileInputRef.current?.click()}
+                title="پیوست عکس یا ویدیو"
+              >
+                <Paperclip size={18} />
+                <span>پیوست عکس / ویدیو</span>
+                {totalAttachments > 0 && (
+                  <span className="tg-attach-count">{totalAttachments}</span>
+                )}
+              </button>
+
+              <span className="field-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                <ImageIcon size={13} />
+                <span>تا ۵ عکس و ۱ ویدیو</span>
+              </span>
+            </div>
+          </div>
+
+          {/* ۲: گزینه‌های سبک کار */}
+          <div className="panel-card">
+            <h2 className="section-title">گزینه‌های کار</h2>
+
+            <div className="form-stack">
+              {categories.length > 1 ? (
+                <div className="field">
+                  <label className="field-label" htmlFor="req-category">
+                    دسته‌بندی
+                  </label>
+                  <select
+                    id="req-category"
+                    className="input"
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(Number(e.target.value))}
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                categories[0] && (
+                  <div className="summary-row" style={{ padding: '0.55rem 0.85rem' }}>
+                    <span className="summary-label">دسته‌بندی</span>
+                    <span className="pill">{categories[0].name}</span>
+                  </div>
+                )
+              )}
+
+              <div className="field">
+                <span className="field-label">نحوه انجام کار</span>
+                <div className="chip-list">
+                  {WORK_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`chip-option ${workMode === opt.value ? 'is-checked' : ''}`}
+                      onClick={() => setWorkMode(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="field">
+                <span className="field-label">زمان شروع کار (اختیاری)</span>
+                <div className="form-grid-2">
+                  <div className="picker-box">
+                    <button
+                      type="button"
+                      className="picker-box-trigger"
+                      onClick={() => setIsDateModalOpen(true)}
+                    >
+                      <span className="picker-box-icon">
+                        <Calendar size={17} />
+                      </span>
+                      <div>
+                        <span className="picker-box-label">تاریخ شروع</span>
+                        <span
+                          className={`picker-box-value ${!startDate ? 'picker-box-placeholder' : ''}`}
+                        >
+                          {startDate ? formatJalaliDisplay(startDate) : 'انتخاب تاریخ'}
+                        </span>
+                      </div>
+                    </button>
+                    {startDate && (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        onClick={() => setStartDate(null)}
+                        aria-label="پاک کردن تاریخ"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="picker-box">
+                    <button
+                      type="button"
+                      className="picker-box-trigger"
+                      onClick={() => setIsTimeModalOpen(true)}
+                    >
+                      <span className="picker-box-icon">
+                        <Clock size={17} />
+                      </span>
+                      <div>
+                        <span className="picker-box-label">ساعت شروع</span>
+                        <span
+                          className={`picker-box-value ${!startTime ? 'picker-box-placeholder' : ''}`}
+                        >
+                          {startTime
+                            ? `${toPersianDigits(startTime.hour, 2)}:${toPersianDigits(startTime.minute, 2)}`
+                            : 'انتخاب ساعت'}
+                        </span>
+                      </div>
+                    </button>
+                    {startTime && (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        onClick={() => setStartTime(null)}
+                        aria-label="پاک کردن ساعت"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="field">
+                <span className="field-label">تعداد نیرو و اولویت</span>
+                <div className="inline-controls-row">
+                  <div className="stepper-counter">
+                    <button
+                      type="button"
+                      className="counter-btn"
+                      onClick={() => setWorkersNeeded((prev) => Math.max(1, prev - 1))}
+                      aria-label="کاهش تعداد"
+                    >
+                      <Minus size={15} />
+                    </button>
+                    <span className="counter-val">{workersNeeded} نفر</span>
+                    <button
+                      type="button"
+                      className="counter-btn"
+                      onClick={() => setWorkersNeeded((prev) => Math.min(20, prev + 1))}
+                      aria-label="افزایش تعداد"
+                    >
+                      <Plus size={15} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`chip-option ${isUrgent ? 'is-checked is-urgent' : ''}`}
+                    onClick={() => setIsUrgent((prev) => !prev)}
+                  >
+                    <Zap size={14} />
+                    <span>فوری</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ۳: انتخاب لوکیشن محل کار روی نقشه ایران */}
+          <LocationPickerCard
+            title="لوکیشن محل کار"
+            lat={lat}
+            lng={lng}
+            address={address}
+            addressPlaceholder={
+              workMode === 'remote'
+                ? 'آدرس یا محدوده محل کار (در حالت دورکاری اختیاری)'
+                : 'آدرس دقیق یا پلاک/واحد (اختیاری)'
+            }
+            onLocationChange={(next) => {
+              setLat(next.lat);
+              setLng(next.lng);
+              if (next.address !== undefined) {
+                setAddress(next.address);
+              }
+            }}
+          />
+
+          {/* ۴: دکمه نهایی درخواست کار */}
+          <button
+            type="submit"
+            className="btn-primary btn-cta-lg btn-full"
+            disabled={isSubmitting}
+          >
+            <Send size={18} />
+            <span>{isSubmitting ? 'در حال ثبت و ارسال درخواست...' : 'درخواست کار'}</span>
+          </button>
+        </form>
+      )}
+
+      <JalaliDateWheelModal
+        isOpen={isDateModalOpen}
+        value={startDate}
+        onClose={() => setIsDateModalOpen(false)}
+        onConfirm={setStartDate}
+      />
+
+      <TimeWheelModal
+        isOpen={isTimeModalOpen}
+        value={startTime}
+        onClose={() => setIsTimeModalOpen(false)}
+        onConfirm={setStartTime}
+      />
+    </AppShell>
+  );
+}

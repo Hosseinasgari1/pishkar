@@ -1,0 +1,359 @@
+from decimal import Decimal
+
+from rest_framework import serializers
+
+from apps.jobs.models import (
+    CategoryMetric,
+    JobCategoryConfig,
+    JobInvite,
+    JobMedia,
+    JobRequest,
+)
+from apps.profiles.models import SkillCategory
+
+
+class CategoryMetricSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CategoryMetric
+        fields = (
+            "id",
+            "key",
+            "label",
+            "field_type",
+            "options",
+            "placeholder",
+            "is_required",
+            "sort_order",
+        )
+
+
+class JobCategorySerializer(serializers.ModelSerializer):
+    metrics = CategoryMetricSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SkillCategory
+        fields = ("id", "name", "parent", "metrics")
+
+
+class JobMediaSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobMedia
+        fields = ("id", "kind", "url", "size", "created_at")
+
+    def get_url(self, obj: JobMedia) -> str | None:
+        if not obj.file:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(obj.file.url) if request else obj.file.url
+
+
+class JobRequestWriteSerializer(serializers.ModelSerializer):
+    category = serializers.PrimaryKeyRelatedField(queryset=SkillCategory.objects.all())
+    metrics = serializers.DictField(required=False, default=dict)
+    lat = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
+    lng = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
+    address = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+
+    class Meta:
+        model = JobRequest
+        fields = (
+            "description",
+            "category",
+            "metrics",
+            "start_at",
+            "workers_needed",
+            "is_urgent",
+            "work_mode",
+            "lat",
+            "lng",
+            "address",
+        )
+
+    def validate_description(self, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("توضیحات درخواست کار الزامی است.")
+        return cleaned
+
+    def validate_category(self, category: SkillCategory) -> SkillCategory:
+        is_enabled = JobCategoryConfig.objects.filter(
+            category=category,
+            is_active=True,
+        ).exists()
+        if not is_enabled:
+            raise serializers.ValidationError("این دسته‌بندی در حال حاضر فعال نیست.")
+        return category
+
+    def validate_workers_needed(self, value: int) -> int:
+        if value < 1:
+            raise serializers.ValidationError("تعداد نیروی مورد نیاز باید حداقل ۱ نفر باشد.")
+        return value
+
+    def validate_lat(self, value: Decimal | None) -> Decimal | None:
+        if value is not None and (value < Decimal("-90") or value > Decimal("90")):
+            raise serializers.ValidationError("عرض جغرافیایی باید بین -90 و 90 باشد.")
+        return value
+
+    def validate_lng(self, value: Decimal | None) -> Decimal | None:
+        if value is not None and (value < Decimal("-180") or value > Decimal("180")):
+            raise serializers.ValidationError("طول جغرافیایی باید بین -180 و 180 باشد.")
+        return value
+
+    def validate(self, attrs):
+        category = attrs.get("category") or getattr(self.instance, "category", None)
+        metrics = attrs.get("metrics")
+        if metrics is None and self.instance is not None:
+            metrics = self.instance.metrics
+        if metrics is None:
+            metrics = {}
+
+        if not isinstance(metrics, dict):
+            raise serializers.ValidationError({"metrics": "فرمت متریک‌ها باید آبجکت JSON باشد."})
+
+        if category is not None:
+            required_metrics = CategoryMetric.objects.filter(
+                category=category,
+                is_required=True,
+            )
+            for metric in required_metrics:
+                val = metrics.get(metric.key)
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    raise serializers.ValidationError(
+                        {"metrics": f"تکمیل فیلد «{metric.label}» الزامی است."}
+                    )
+
+        lat_val = attrs.get("lat", getattr(self.instance, "lat", None))
+        lng_val = attrs.get("lng", getattr(self.instance, "lng", None))
+        if (lat_val is None) != (lng_val is None):
+            raise serializers.ValidationError(
+                {"lat": "مختصات باید شامل هر دو مقدار عرض و طول جغرافیایی باشد."}
+            )
+
+        if "address" in attrs and isinstance(attrs["address"], str):
+            attrs["address"] = attrs["address"].strip() or None
+
+        attrs["metrics"] = metrics
+        return attrs
+
+
+class EmployerCandidateSerializer(serializers.ModelSerializer):
+    """Candidate representation for employers (strictly excludes contact/phone info)."""
+
+    invite_id = serializers.IntegerField(source="id", read_only=True)
+    worker_id = serializers.IntegerField(source="worker.id", read_only=True)
+    full_name = serializers.SerializerMethodField()
+    city = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+    bio = serializers.SerializerMethodField()
+    skills = serializers.SerializerMethodField()
+    work_modes = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobInvite
+        fields = (
+            "invite_id",
+            "worker_id",
+            "full_name",
+            "city",
+            "avatar",
+            "bio",
+            "skills",
+            "work_modes",
+            "status",
+            "round",
+            "responded_at",
+        )
+
+    def get_full_name(self, obj: JobInvite) -> str:
+        profile = getattr(obj.worker, "profile", None)
+        return profile.full_name if profile and profile.full_name else "نیروی کار"
+
+    def get_city(self, obj: JobInvite) -> str:
+        profile = getattr(obj.worker, "profile", None)
+        return profile.city if profile else ""
+
+    def get_avatar(self, obj: JobInvite) -> str | None:
+        profile = getattr(obj.worker, "profile", None)
+        if not profile or not profile.avatar:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(profile.avatar.url) if request else profile.avatar.url
+
+    def get_bio(self, obj: JobInvite) -> str:
+        profile = getattr(obj.worker, "profile", None)
+        return profile.bio if profile else ""
+
+    def get_skills(self, obj: JobInvite) -> list[dict]:
+        worker_profile = getattr(obj.worker, "worker_profile", None)
+        if not worker_profile:
+            return []
+        return [{"id": s.id, "name": s.name} for s in worker_profile.skills.all()]
+
+    def get_work_modes(self, obj: JobInvite) -> list[str]:
+        worker_profile = getattr(obj.worker, "worker_profile", None)
+        return worker_profile.work_modes if worker_profile else []
+
+
+class EmployerJobRequestSerializer(serializers.ModelSerializer):
+    category = serializers.SerializerMethodField()
+    media = JobMediaSerializer(many=True, read_only=True)
+    candidates = serializers.SerializerMethodField()
+    accepted_count = serializers.SerializerMethodField()
+    pending_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobRequest
+        fields = (
+            "id",
+            "description",
+            "category",
+            "metrics",
+            "start_at",
+            "workers_needed",
+            "is_urgent",
+            "work_mode",
+            "lat",
+            "lng",
+            "address",
+            "status",
+            "current_round",
+            "media",
+            "candidates",
+            "accepted_count",
+            "pending_count",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_category(self, obj: JobRequest) -> dict:
+        return {"id": obj.category_id, "name": obj.category.name}
+
+    def get_candidates(self, obj: JobRequest) -> list[dict]:
+        # Show accepted (and selected when matched) candidates live as they respond.
+        visible_statuses = (
+            [JobInvite.Status.SELECTED]
+            if obj.status == JobRequest.Status.MATCHED
+            else [JobInvite.Status.ACCEPTED]
+        )
+        invites = [
+            inv for inv in obj.invites.all() if inv.status in visible_statuses
+        ]
+        invites.sort(key=lambda inv: (inv.responded_at or inv.created_at, inv.id))
+        return EmployerCandidateSerializer(
+            invites,
+            many=True,
+            context=self.context,
+        ).data
+
+    def get_accepted_count(self, obj: JobRequest) -> int:
+        return sum(1 for inv in obj.invites.all() if inv.status == JobInvite.Status.ACCEPTED)
+
+    def get_pending_count(self, obj: JobRequest) -> int:
+        return sum(1 for inv in obj.invites.all() if inv.status == JobInvite.Status.PENDING)
+
+
+class SelectWorkersSerializer(serializers.Serializer):
+    worker_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+
+
+class WorkerInviteJobSerializer(serializers.ModelSerializer):
+    """JobRequest details exposed to invited workers (no employer contact info)."""
+
+    category = serializers.SerializerMethodField()
+    media = JobMediaSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = JobRequest
+        fields = (
+            "id",
+            "description",
+            "category",
+            "metrics",
+            "start_at",
+            "workers_needed",
+            "is_urgent",
+            "work_mode",
+            "lat",
+            "lng",
+            "address",
+            "status",
+            "media",
+            "created_at",
+        )
+
+    def get_category(self, obj: JobRequest) -> dict:
+        return {"id": obj.category_id, "name": obj.category.name}
+
+
+class WorkerInviteSerializer(serializers.ModelSerializer):
+    job = WorkerInviteJobSerializer(source="request", read_only=True)
+
+    class Meta:
+        model = JobInvite
+        fields = (
+            "id",
+            "round",
+            "status",
+            "created_at",
+            "expires_at",
+            "responded_at",
+            "job",
+        )
+
+
+class ExploreJobSerializer(serializers.ModelSerializer):
+    """Open job request visible in worker search/explore (excludes employer contact info)."""
+
+    category = serializers.SerializerMethodField()
+    media = JobMediaSerializer(many=True, read_only=True)
+    is_skill_match = serializers.SerializerMethodField()
+    my_invite_id = serializers.SerializerMethodField()
+    my_invite_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobRequest
+        fields = (
+            "id",
+            "description",
+            "category",
+            "metrics",
+            "start_at",
+            "workers_needed",
+            "is_urgent",
+            "work_mode",
+            "lat",
+            "lng",
+            "address",
+            "status",
+            "media",
+            "created_at",
+            "is_skill_match",
+            "my_invite_id",
+            "my_invite_status",
+        )
+
+    def get_category(self, obj: JobRequest) -> dict:
+        return {"id": obj.category_id, "name": obj.category.name}
+
+    def get_is_skill_match(self, obj: JobRequest) -> bool:
+        skill_ids = self.context.get("worker_skill_ids") or set()
+        return obj.category_id in skill_ids
+
+    def get_my_invite_id(self, obj: JobRequest) -> int | None:
+        invites_map = self.context.get("invites_by_request") or {}
+        inv = invites_map.get(obj.id)
+        return inv.id if inv else None
+
+    def get_my_invite_status(self, obj: JobRequest) -> str | None:
+        invites_map = self.context.get("invites_by_request") or {}
+        inv = invites_map.get(obj.id)
+        return inv.status if inv else None

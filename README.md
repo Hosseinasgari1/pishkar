@@ -1,0 +1,218 @@
+# پیشکار — فاز ۱ و ۲: احراز هویت، پروفایل، ثبت درخواست کار و Matching
+
+پیاده‌سازی فاز ۱ (ثبت‌نام، OTP، JWT، انتخاب نقش و پروفایل) و فاز ۲ (ثبت درخواست کار با مدیا، موتور matching با حداکثر ۳ دعوت همزمان، صندوق کار نیروی کار و انتخاب نهایی کارفرما).
+
+---
+
+## ساختار پروژه
+
+```text
+pishkar/
+├── backend/
+│   ├── config/
+│   │   ├── settings/        # base.py / dev.py / prod.py
+│   │   └── urls.py
+│   ├── apps/
+│   │   ├── accounts/        # User سفارشی، PhoneOTP، endpointهای احراز هویت
+│   │   ├── profiles/        # Profile، WorkerProfile، EmployerProfile، SkillCategory + fixture
+│   │   ├── jobs/            # JobRequest، JobMedia، JobInvite، matching و APIها
+│   │   └── common/          # SmsBackend abstraction، نرمال‌سازی شماره موبایل، Throttle
+│   ├── Dockerfile
+│   ├── entrypoint.sh
+│   ├── manage.py
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── api/             # Axios client + interceptor، tokenStore حافظه، سرویس‌های API
+│   │   ├── auth/            # AuthContext و ProtectedRoute
+│   │   ├── components/      # AuthLayout، DevCodeBox، ابزار اعتبارسنجی
+│   │   └── pages/           # Register، Verify، Login، Onboarding، Dashboard
+│   ├── Dockerfile
+│   └── vite.config.ts
+├── docker-compose.yml
+└── .env.example
+```
+
+---
+
+## اجرای سریع با Docker Compose (پیشنهادی برای PostgreSQL)
+
+۱. فایل محیطی نمونه را کپی کنید:
+
+```bash
+cp .env.example .env
+```
+
+۲. سرویس‌ها (`postgres`، `backend`، `frontend`) را بالا بیاورید:
+
+```bash
+docker compose up --build
+```
+
+- فرانت‌اند: `http://localhost:5173`
+- بک‌اند: `http://localhost:8000`
+
+اسکریپت `backend/entrypoint.sh` هنگام اجرا به‌طور خودکار `migrate` و `loaddata skill_categories` را روی PostgreSQL اجرا می‌کند.
+
+---
+
+## استقرار روی سرور با Docker Compose (Production)
+
+برای دیپلوی روی سرور (با Nginx، Gunicorn، PostgreSQL و اجرای دوره‌ای انقضای دعوت‌ها):
+
+۱. روی سرور مخزن را کلون کنید و وارد پوشه شوید:
+
+```bash
+git clone <YOUR_GIT_REPO_URL> pishkar
+cd pishkar
+```
+
+۲. فایل تنظیمات محیط تولید را بسازید و مقادیر `SECRET_KEY`، `POSTGRES_PASSWORD`، `ALLOWED_HOSTS`، `CORS_ALLOWED_ORIGINS` و `CSRF_TRUSTED_ORIGINS` را با دامنه یا IP سرور جایگزین کنید:
+
+```bash
+cp .env.prod.example .env
+nano .env
+```
+
+> اگر فعلاً بدون SSL و با `http://SERVER_IP` تست می‌کنید، مقدار `JWT_REFRESH_COOKIE_SECURE=False` بگذارید و دامنه/IP را با `http://` در `CORS_ALLOWED_ORIGINS` و `CSRF_TRUSTED_ORIGINS` وارد کنید. پس از فعال‌سازی HTTPS آن را به `True` برگردانید.
+
+۳. سرویس‌های تولید (`postgres`، `backend`، `scheduler`، `nginx`) را بسازید و اجرا کنید:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+۴. ساخت کاربر ادمین (اختیاری) و بررسی لاگ‌ها:
+
+```bash
+docker compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
+docker compose -f docker-compose.prod.yml ps
+```
+
+۵. به‌روزرسانی‌های بعدی پس از `git push`:
+
+```bash
+git pull origin main
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+---
+
+## اجرای محلی بدون Docker
+
+### ۱. Backend
+
+```bash
+cd backend
+python -m venv .venv
+# در ویندوز:
+.venv\Scripts\activate
+# در لینوکس/مک:
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+در صورتی که PostgreSQL محلی در دسترس نیست، تنظیمات `config/settings/dev.py` با `DB_ENGINE=sqlite` (یا بدون تنظیم `POSTGRES_HOST`) به‌صورت خودکار از SQLite استفاده می‌کند؛ در غیر این صورت با تنظیم `DB_ENGINE=postgres` و متغیرهای `POSTGRES_*` به PostgreSQL متصل می‌شود.
+
+```bash
+python manage.py migrate
+python manage.py loaddata skill_categories job_categories
+python manage.py seed_demo_workers
+python manage.py runserver
+```
+
+> دستور `seed_demo_workers` تعداد ۱۰ نیروی کار تاییدشده نمونه (`worker_sara` تا `worker_maryam` با رمز عبور `DemoPass123!`) را با مهارت «برنامه‌نویسی» می‌سازد.
+> دستور `python manage.py expire_invites` نیز برای منقضی‌کردن دعوت‌های گذشته (جهت اتصال به cron/Celery در آینده) در دسترس است.
+
+اجرای تست‌ها:
+
+```bash
+python manage.py test -v 2
+```
+
+### ۲. Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+بیلد پروداکشن و بررسی TypeScript:
+
+```bash
+npm run build
+```
+
+---
+
+## متغیرهای محیطی مهم
+
+| متغیر | مقدار پیش‌فرض | توضیح |
+|---|---|---|
+| `DJANGO_SETTINGS_MODULE` | `config.settings.dev` | انتخاب تنظیمات `dev` یا `prod` |
+| `DEBUG` | `True` | در حالت `False` فیلد `dev_code` هرگز برگردانده نمی‌شود |
+| `SMS_BACKEND` | `console` | بک‌اند ارسال پیامک (`console` یا مسیر کلاس سفارشی) |
+| `OTP_TTL_SECONDS` | `120` | مدت اعتبار کد OTP (ثانیه) |
+| `OTP_RESEND_COOLDOWN_SECONDS` | `60` | فاصله زمانی مجاز بین دو ارسال مجدد (ثانیه) |
+| `OTP_MAX_ATTEMPTS` | `5` | حداکثر تلاش اشتباه برای هر کد |
+| `OTP_HOURLY_RATE` | `10/hour` | سقف ارسال OTP به ازای هر شماره در ساعت |
+| `JOB_INVITE_TTL_SECONDS` | `600` | مدت اعتبار دعوت‌نامه کار برای نیروی کار (ثانیه) |
+| `JOB_INVITE_BATCH_SIZE` | `3` | حداکثر تعداد دعوت فعال همزمان برای هر درخواست |
+| `JOB_MEDIA_STORAGE_BACKEND` | `local` | لایه ذخیره‌سازی مدیا (`local` یا مسیر کلاس Storage سفارشی) |
+
+---
+
+## لایه انتزاعی پیامک (`SmsBackend`)
+
+در مسیر `backend/apps/common/sms.py` کلاس پایه `SmsBackend` تعریف شده است.
+برای افزودن سرویس واقعی پیامک در آینده:
+1. کلاسی بسازید که از `SmsBackend` ارث‌بری کند و متد `send_otp(self, phone: str, code: str, purpose: str)` را پیاده‌سازی نماید.
+2. نام آن را در `SMS_BACKENDS` ثبت کنید یا مسیر کامل کلاس را در متغیر محیطی `SMS_BACKEND` قرار دهید.
+
+> **نکته امنیتی حالت توسعه:** فقط زمانی که `DEBUG=True` و `SMS_BACKEND=console` باشد، پاسخ `register` و `resend-otp` فیلد `dev_code` را برمی‌گرداند و فرانت‌اند آن را در باکس زرد «حالت توسعه» نمایش می‌دهد.
+
+---
+
+## APIهای فاز ۱
+
+| متد | مسیر | توضیح |
+|---|---|---|
+| `POST` | `/api/auth/register/` | ثبت‌نام (کاربر غیرفعال تا تایید موبایل) + ارسال OTP |
+| `POST` | `/api/auth/verify-otp/` | تایید کد ۶ رقمی، فعال‌سازی کاربر، صدور access JWT + cookie httpOnly refresh |
+| `POST` | `/api/auth/resend-otp/` | ارسال مجدد OTP با محدودیت ۶۰ ثانیه و سقف ساعتی |
+| `POST` | `/api/auth/login/` | ورود با نام کاربری و رمز عبور |
+| `POST` | `/api/auth/token/refresh/` | تمدید access token از طریق refresh cookie (با چرخش توکن) |
+| `POST` | `/api/auth/logout/` | خروج و باطل‌کردن refresh token |
+| `GET/PATCH` | `/api/me/` | دریافت/ویرایش اطلاعات پایه کاربر (تغییر نقش مجاز نیست) |
+| `POST` | `/api/me/role/` | انتخاب یک‌باره نقش (`employer` یا `worker`) |
+| `GET/PATCH` | `/api/me/profile/` | دریافت و تکمیل پروفایل بر اساس نقش (پشتیبانی از آپلود آواتار) |
+| `GET` | `/api/skills/` | دریافت درخت دسته‌بندی مهارت‌ها |
+
+---
+
+## APIهای فاز ۲
+
+### کارفرما (`role=employer`)
+| متد | مسیر | توضیح |
+|---|---|---|
+| `GET` | `/api/categories/` | دسته‌بندی‌های فعال درخواست و متریک‌های آن‌ها |
+| `POST` | `/api/requests/` | ایجاد درخواست کار (`draft`) |
+| `PATCH` | `/api/requests/{id}/` | ویرایش درخواست تا پیش از شروع جستجو |
+| `POST` | `/api/requests/{id}/media/` | آپلود مدیا با بررسی magic bytes و نام فایل UUID |
+| `DELETE` | `/api/requests/{id}/media/{mid}/` | حذف مدیا در حالت پیش‌نویس |
+| `POST` | `/api/requests/{id}/search/` | شروع جستجو و دعوت حداکثر ۳ نیروی کار |
+| `GET` | `/api/requests/` | لیست درخواست‌های کارفرما |
+| `GET` | `/api/requests/{id}/` | جزئیات درخواست + نامزدهای پذیرنده (بدون شماره موبایل) |
+| `POST` | `/api/requests/{id}/select/` | انتخاب یک یا چند نیروی کار (`{worker_ids: [...]}`) |
+| `POST` | `/api/requests/{id}/reject-all/` | رد نامزدهای نمایش‌داده‌شده و شروع راند بعدی |
+| `POST` | `/api/requests/{id}/cancel/` | لغو درخواست |
+
+### نیروی کار (`role=worker`)
+| متد | مسیر | توضیح |
+|---|---|---|
+| `GET` | `/api/invites/` | دریافت دعوت‌های `pending` و تاریخچه |
+| `GET` | `/api/invites/{id}/` | جزئیات کار و مدیا (بدون اطلاعات تماس کارفرما) |
+| `POST` | `/api/invites/{id}/accept/` | پذیرش دعوت |
+| `POST` | `/api/invites/{id}/reject/` | رد دعوت و جایگزینی خودکار نیروی بعدی |

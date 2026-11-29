@@ -1,0 +1,130 @@
+from django.conf import settings
+from django.db import models
+
+from apps.common.utils import normalize_iranian_national_code, validate_iranian_national_code
+
+
+class SkillCategory(models.Model):
+    """Hierarchical skill category tree for workers."""
+
+    name = models.CharField(max_length=100)
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="children",
+    )
+
+    class Meta:
+        verbose_name = "Skill category"
+        verbose_name_plural = "Skill categories"
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        if self.parent_id:
+            return f"{self.parent.name} / {self.name}"
+        return self.name
+
+
+class Profile(models.Model):
+    """Common profile shared by all users regardless of role."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="profile",
+    )
+    full_name = models.CharField(max_length=150, blank=True, default="")
+    national_code = models.CharField(
+        max_length=10,
+        unique=True,
+        null=True,
+        blank=True,
+        default=None,
+        validators=[validate_iranian_national_code],
+    )
+    city = models.CharField(max_length=100, blank=True, default="")
+    headline = models.CharField(max_length=120, blank=True, default="")
+    avatar = models.ImageField(upload_to="avatars/", null=True, blank=True)
+    cover_image = models.ImageField(upload_to="covers/", null=True, blank=True)
+    bio = models.TextField(blank=True, default="")
+    is_completed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        if self.national_code is not None:
+            stripped = str(self.national_code).strip()
+            self.national_code = (
+                normalize_iranian_national_code(stripped) if stripped else None
+            )
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"Profile({self.user.username})"
+
+
+class WorkerProfile(models.Model):
+    """Role-specific profile for service workers."""
+
+    class WorkMode(models.TextChoices):
+        ONSITE = "onsite", "حضوری"
+        REMOTE = "remote", "دورکاری"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="worker_profile",
+    )
+    skills = models.ManyToManyField(SkillCategory, blank=True, related_name="workers")
+    work_modes = models.JSONField(default=list, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"WorkerProfile({self.user.username})"
+
+
+class EmployerProfile(models.Model):
+    """Role-specific profile for employers."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="employer_profile",
+    )
+    company_name = models.CharField(max_length=150, blank=True, default="")
+
+    def __str__(self) -> str:
+        return f"EmployerProfile({self.user.username})"
+
+
+class PortfolioItem(models.Model):
+    """Portfolio sample or store product displayed on a user's profile showcase."""
+
+    class Kind(models.TextChoices):
+        PORTFOLIO = "portfolio", "نمونه کار"
+        PRODUCT = "product", "محصول فروشگاهی"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="portfolio_items",
+    )
+    kind = models.CharField(
+        max_length=16,
+        choices=Kind.choices,
+        default=Kind.PORTFOLIO,
+    )
+    title = models.CharField(max_length=150)
+    image = models.ImageField(upload_to="portfolio/")
+    price = models.PositiveBigIntegerField(null=True, blank=True)
+    views_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"PortfolioItem({self.user.username}, {self.kind}, {self.title})"

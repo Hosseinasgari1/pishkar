@@ -1,0 +1,43 @@
+from django.contrib import admin
+
+from apps.profiles.models import (
+    EmployerProfile,
+    PortfolioItem,
+    Profile,
+    SkillCategory,
+    WorkerProfile,
+)
+
+
+@admin.register(SkillCategory)
+class SkillCategoryAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "parent")
+    list_filter = ("parent",)
+    search_fields = ("name",)
+
+
+@admin.register(Profile)
+class ProfileAdmin(admin.ModelAdmin):
+    list_display = ("user", "full_name", "national_code", "city", "is_completed")
+    list_filter = ("is_completed", "city")
+    search_fields = ("user__username", "full_name", "national_code", "city")
+
+
+@admin.register(WorkerProfile)
+class WorkerProfileAdmin(admin.ModelAdmin):
+    list_display = ("user", "work_modes", "latitude", "longitude")
+    search_fields = ("user__username",)
+    filter_horizontal = ("skills",)
+
+
+@admin.register(EmployerProfile)
+class EmployerProfileAdmin(admin.ModelAdmin):
+    list_display = ("user", "company_name")
+    search_fields = ("user__username", "company_name")
+
+
+@admin.register(PortfolioItem)
+class PortfolioItemAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "kind", "title", "price", "views_count", "created_at")
+    list_filter = ("kind",)
+    search_fields = ("user__username", "title")
