@@ -137,6 +137,11 @@ for host in sys.argv[2:]:
 print(",".join(origins))
 PY
 )"
+  CSRF_LIST="$ORIGINS_LIST"
+  if [ "${ALLOW_TRYCLOUDFLARE:-0}" = "1" ]; then
+    ALLOWED_LIST="${ALLOWED_LIST},.trycloudflare.com"
+    CSRF_LIST="${CSRF_LIST},https://*.trycloudflare.com"
+  fi
   COOKIE_SECURE="False"
   if [ "$ENABLE_SSL" = "true" ] || [ "$ENABLE_SSL" = "1" ]; then
     COOKIE_SECURE="True"
@@ -148,7 +153,7 @@ DEBUG=False
 SECRET_KEY=$SECRET_KEY_VAL
 ALLOWED_HOSTS=$ALLOWED_LIST
 CORS_ALLOWED_ORIGINS=$ORIGINS_LIST
-CSRF_TRUSTED_ORIGINS=$ORIGINS_LIST
+CSRF_TRUSTED_ORIGINS=$CSRF_LIST
 JWT_REFRESH_COOKIE_SECURE=$COOKIE_SECURE
 SECURE_SSL_REDIRECT=False
 USE_X_FORWARDED_HOST=True
@@ -279,22 +284,30 @@ server {
     }
 
     location /api/ {
+        set \$forwarded_proto \$scheme;
+        if (\$http_x_forwarded_proto != "") {
+            set \$forwarded_proto \$http_x_forwarded_proto;
+        }
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host \$http_host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Proto \$forwarded_proto;
         proxy_read_timeout 120s;
     }
 
     location /admin/ {
+        set \$forwarded_proto \$scheme;
+        if (\$http_x_forwarded_proto != "") {
+            set \$forwarded_proto \$http_x_forwarded_proto;
+        }
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host \$http_host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Proto \$forwarded_proto;
         proxy_read_timeout 120s;
     }
 
