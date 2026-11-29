@@ -7,18 +7,6 @@ FRONTEND_DIR="$APP_DIR/frontend"
 VENV_DIR="$BACKEND_DIR/.venv"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
-if [ -f "$APP_DIR/.env" ]; then
-  set -a
-  # shellcheck disable=SC1091
-  . "$APP_DIR/.env"
-  set +a
-elif [ -f "$BACKEND_DIR/.env" ]; then
-  set -a
-  # shellcheck disable=SC1091
-  . "$BACKEND_DIR/.env"
-  set +a
-fi
-
 echo "==> [1/6] Setting up Python virtualenv & backend dependencies..."
 if [ ! -d "$VENV_DIR" ]; then
   "$PYTHON_BIN" -m venv "$VENV_DIR"
@@ -51,7 +39,7 @@ if id www-data >/dev/null 2>&1; then
 fi
 
 echo "==> [6/6] Restarting systemd services if installed..."
-if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^pishkar-backend.service"; then
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^pishkar-backend.service"; then
   if [ "$(id -u)" -eq 0 ]; then
     systemctl restart pishkar-backend
   else

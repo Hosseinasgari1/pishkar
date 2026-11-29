@@ -89,11 +89,24 @@ else
 fi
 
 echo "==> [4/8] Configuring production .env..."
+case "$APP_DIR" in
+  /home/*)
+    chmod o+rx "$(dirname "$APP_DIR")" || true
+    ;;
+esac
+
 PUBLIC_IP="$(curl -4 -fsS --max-time 4 https://api.ipify.org 2>/dev/null || true)"
 LOCAL_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 PRIMARY_HOST="${SERVER_HOST_ARG:-${PUBLIC_IP:-${LOCAL_IP:-127.0.0.1}}}"
 
-if [ ! -f "$APP_DIR/.env" ]; then
+if [ -f "$APP_DIR/.env" ]; then
+  if grep -Eqv '^\s*(#|$|[A-Za-z_][A-Za-z0-9_]*=)' "$APP_DIR/.env"; then
+    echo "Warning: Existing $APP_DIR/.env contains invalid syntax; backing up to .env.bak and regenerating."
+    mv "$APP_DIR/.env" "$APP_DIR/.env.bak"
+  fi
+fi
+
+if [ ! -f "$APP_DIR/.env" ] || [ "${FORCE_ENV:-0}" = "1" ]; then
   SECRET_KEY_VAL="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
   ALLOWED_LIST="$(python3 - "$PRIMARY_HOST" "$PUBLIC_IP" "$LOCAL_IP" <<'PY'
 import sys
@@ -213,10 +226,18 @@ Unit=pishkar-expire.service
 WantedBy=timers.target
 EOF
 
-systemctl daemon-reload
-systemctl enable pishkar-backend pishkar-expire.timer
-systemctl restart pishkar-backend
-systemctl start pishkar-expire.timer
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  systemctl enable pishkar-backend pishkar-expire.timer
+  systemctl restart pishkar-backend
+  systemctl start pishkar-expire.timer
+else
+  echo "Note: systemd is not active on this host; starting Gunicorn directly as www-data."
+  if [ -f /run/pishkar-gunicorn.pid ]; then
+    kill "$(cat /run/pishkar-gunicorn.pid)" 2>/dev/null || true
+  fi
+  su -s /bin/sh www-data -c "cd '$APP_DIR/backend' && '$APP_DIR/backend/.venv/bin/gunicorn' config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120 --daemon --pid /run/pishkar-gunicorn.pid"
+fi
 
 echo "==> [7/8] Configuring Nginx reverse proxy & static/media serving on port $APP_PORT..."
 NGINX_SITE_CONTENT="$(cat <<EOF
@@ -295,8 +316,12 @@ else
 fi
 
 nginx -t
-systemctl enable --now nginx
-systemctl reload nginx
+if [ -d /run/systemd/system ]; then
+  systemctl enable --now nginx
+  systemctl reload nginx
+else
+  nginx -s reload 2>/dev/null || nginx
+fi
 
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   ufw allow "${APP_PORT}/tcp" >/dev/null 2>&1 || true
