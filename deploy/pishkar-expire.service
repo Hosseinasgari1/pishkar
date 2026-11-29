@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire stale Pishkar job invites
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/pishkar/backend
+EnvironmentFile=/opt/pishkar/.env
+ExecStart=/opt/pishkar/backend/.venv/bin/python manage.py expire_invites

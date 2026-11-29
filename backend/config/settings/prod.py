@@ -1,9 +1,10 @@
 import os
+from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F401, F403
-from .base import _env_bool, _env_list
+from .base import BASE_DIR, _env_bool, _env_list, _postgres_database_config
 
 DEBUG = _env_bool("DEBUG", False)
 
@@ -16,6 +17,22 @@ if not ALLOWED_HOSTS:
 for _internal_host in ("localhost", "127.0.0.1"):
     if _internal_host not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(_internal_host)
+
+_db_engine = os.getenv("DB_ENGINE", "postgres").strip().lower()
+if _db_engine == "sqlite":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": Path(os.getenv("SQLITE_PATH", str(BASE_DIR / "db.sqlite3"))),
+            "OPTIONS": {
+                "timeout": 20,
+            },
+        }
+    }
+else:
+    DATABASES = {
+        "default": _postgres_database_config(),
+    }
 
 JWT_REFRESH_COOKIE_SECURE = _env_bool("JWT_REFRESH_COOKIE_SECURE", True)
 SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", JWT_REFRESH_COOKIE_SECURE)

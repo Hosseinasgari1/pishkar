@@ -11,12 +11,14 @@ venv/
 # Django
 backend/db.sqlite3
 backend/db.sqlite3-*
+backend/data/
 backend/media/
 backend/staticfiles/
 .env
 .env.*
 !.env.example
 !.env.prod.example
+!.env.baremetal.example
 
 # Node / Frontend
 frontend/node_modules/

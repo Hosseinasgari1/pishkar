@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Pishkar expire_invites every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+Unit=pishkar-expire.service
+
+[Install]
+WantedBy=timers.target

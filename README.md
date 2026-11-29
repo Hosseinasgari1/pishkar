@@ -98,6 +98,85 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ---
 
+## استقرار مستقیم روی سرور بدون Docker (Ubuntu / Linux + Nginx + Systemd)
+
+اگر روی سرور Docker نصب نیست، می‌توانید بک‌اند را با **Gunicorn** و فرانت‌اند بیلدشده را مستقیم با **Nginx** سرو کنید (قابل اجرا هم با PostgreSQL محلی و هم با SQLite):
+
+### ۱. نصب پیش‌نیازها روی سرور (Ubuntu/Debian)
+
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-dev build-essential libpq-dev nginx curl
+# نصب Node.js 22 (در صورت نداشتن Node 20+)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+```
+
+### ۲. کلون مخزن در مسیر استاندارد `/opt/pishkar`
+
+> نکته: مخزن را داخل `/root` قرار ندهید چون سرویس Nginx (`www-data`) دسترسی خواندن فایل‌های داخل `/root` را نخواهد داشت.
+
+```bash
+sudo mkdir -p /opt/pishkar
+sudo chown -R $USER:$USER /opt/pishkar
+git clone https://github.com/Hosseinasgari1/pishkar.git /opt/pishkar
+cd /opt/pishkar
+```
+
+### ۳. تنظیم فایل `.env`
+
+```bash
+cp .env.baremetal.example .env
+nano .env
+```
+
+مقادیر مهم در `.env`:
+- `SECRET_KEY`: رشته تصادفی طولانی
+- `ALLOWED_HOSTS`: دامنه یا IP سرور (مثلاً `1.2.3.4,example.com,localhost,127.0.0.1`)
+- `CORS_ALLOWED_ORIGINS` و `CSRF_TRUSTED_ORIGINS`: با پروتکل (`http://1.2.3.4` یا `https://example.com`)
+- `JWT_REFRESH_COOKIE_SECURE=False` برای حالت HTTP (بعد از تنظیم SSL به `True` تغییر دهید)
+- `DB_ENGINE=sqlite` (آماده و بدون نیاز به نصب دیتابیس) یا `DB_ENGINE=postgres` با مشخصات PostgreSQL
+
+### ۴. اجرای اسکریپت بیلد و راه‌اندازی
+
+```bash
+chmod +x deploy/deploy.sh
+./deploy/deploy.sh
+```
+
+### ۵. فعال‌سازی سرویس Gunicorn، زمان‌بند انقضا و Nginx
+
+```bash
+sudo cp deploy/pishkar-backend.service /etc/systemd/system/
+sudo cp deploy/pishkar-expire.service /etc/systemd/system/
+sudo cp deploy/pishkar-expire.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pishkar-backend
+sudo systemctl enable --now pishkar-expire.timer
+
+sudo cp deploy/nginx-pishkar.conf /etc/nginx/sites-available/pishkar
+sudo ln -sf /etc/nginx/sites-available/pishkar /etc/nginx/sites-enabled/pishkar
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### ۶. بررسی وضعیت و آپدیت‌های بعدی
+
+```bash
+sudo systemctl status pishkar-backend
+curl http://127.0.0.1/api/health/
+```
+
+برای آپدیت پس از تغییر کد در Git:
+
+```bash
+cd /opt/pishkar
+git pull origin main
+./deploy/deploy.sh
+```
+
+---
+
 ## اجرای محلی بدون Docker
 
 ### ۱. Backend

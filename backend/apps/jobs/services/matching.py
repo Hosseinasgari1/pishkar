@@ -182,16 +182,16 @@ def start_job_search(job_request_id: int, employer: User) -> JobRequest:
 
 
 def accept_invite(invite_id: int, worker: User) -> JobInvite:
-    invite_meta = get_object_or_404(
-        JobInvite.objects.values("id", "request_id"),
-        id=invite_id,
-        worker=worker,
-    )
     now = timezone.now()
     error_to_raise: JobWorkflowError | None = None
     updated_invite: JobInvite | None = None
 
     with _sqlite_write_guard(), transaction.atomic():
+        invite_meta = get_object_or_404(
+            JobInvite.objects.values("id", "request_id"),
+            id=invite_id,
+            worker=worker,
+        )
         job_request = JobRequest.objects.select_for_update().get(id=invite_meta["request_id"])
         invite = JobInvite.objects.select_for_update().get(id=invite_id)
 
@@ -226,16 +226,16 @@ def accept_invite(invite_id: int, worker: User) -> JobInvite:
 
 
 def reject_invite(invite_id: int, worker: User) -> JobInvite:
-    invite_meta = get_object_or_404(
-        JobInvite.objects.values("id", "request_id"),
-        id=invite_id,
-        worker=worker,
-    )
     now = timezone.now()
     error_to_raise: JobWorkflowError | None = None
     updated_invite: JobInvite | None = None
 
     with _sqlite_write_guard(), transaction.atomic():
+        invite_meta = get_object_or_404(
+            JobInvite.objects.values("id", "request_id"),
+            id=invite_id,
+            worker=worker,
+        )
         job_request = JobRequest.objects.select_for_update().get(id=invite_meta["request_id"])
         invite = JobInvite.objects.select_for_update().get(id=invite_id)
 
