@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, BadgeCheck, CheckCircle2, Eye, RefreshCw, XCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  BadgeCheck,
+  CheckCircle2,
+  Eye,
+  Layers,
+  MessageSquare,
+  RefreshCw,
+  XCircle,
+} from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
@@ -166,9 +175,36 @@ export function EmployerRequestDetailPage() {
           )}
 
           {jobRequest.status === 'matched' && (
-            <div className="alert alert-success" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: 0 }}>
-              <CheckCircle2 size={18} />
-              <span>انتخاب نیروی کار با موفقیت ثبت شد. ادامه مراحل در فازهای بعدی فعال می‌شود.</span>
+            <div
+              className="alert alert-success"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                marginBottom: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <CheckCircle2 size={18} />
+                <span>
+                  {jobRequest.workshop_id
+                    ? 'کارگاه و اتاق‌های کار برای نیروهای انتخاب‌شده آماده شد.'
+                    : 'اتاق کار شما برای هماهنگی و گفتگو با نیروی منتخب ساخته شد.'}
+                </span>
+              </div>
+              {jobRequest.workshop_id ? (
+                <Link to={`/workshops/${jobRequest.workshop_id}`} className="btn-primary btn-sm">
+                  <Layers size={15} />
+                  <span>ورود به کارگاه</span>
+                </Link>
+              ) : jobRequest.room_id ? (
+                <Link to={`/rooms/${jobRequest.room_id}`} className="btn-primary btn-sm">
+                  <MessageSquare size={15} />
+                  <span>ورود به اتاق کار</span>
+                </Link>
+              ) : null}
             </div>
           )}
 
@@ -297,14 +333,26 @@ export function EmployerRequestDetailPage() {
                           )}
                         </div>
 
-                        <Link
-                          to={`/workers/${cand.worker_id}?request=${jobRequest.id}`}
-                          className="candidate-profile-link"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Eye size={14} />
-                          <span>مشاهده پروفایل کامل</span>
-                        </Link>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                          <Link
+                            to={`/workers/${cand.worker_id}?request=${jobRequest.id}`}
+                            className="candidate-profile-link"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Eye size={14} />
+                            <span>مشاهده پروفایل کامل</span>
+                          </Link>
+                          {cand.room_id && (
+                            <Link
+                              to={`/rooms/${cand.room_id}`}
+                              className="btn-primary btn-sm"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <MessageSquare size={14} />
+                              <span>اتاق کار</span>
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     </label>
                   );

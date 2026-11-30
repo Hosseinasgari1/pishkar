@@ -16,12 +16,23 @@ services:
       timeout: 5s
       retries: 15
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: ./backend
     restart: unless-stopped
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     env_file:
       - ${ENV_FILE:-.env}
@@ -30,16 +41,15 @@ services:
       DB_ENGINE: postgres
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     command:
       [
-        "gunicorn",
-        "config.wsgi:application",
-        "--bind",
-        "0.0.0.0:8000",
-        "--workers",
-        "3",
-        "--timeout",
-        "120"
+        "daphne",
+        "-b",
+        "0.0.0.0",
+        "-p",
+        "8000",
+        "config.asgi:application"
       ]
     volumes:
       - backend_media:/app/media

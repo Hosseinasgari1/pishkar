@@ -11,9 +11,12 @@ import { NewRequestPage } from './pages/NewRequestPage';
 import { ProfileOnboardingPage } from './pages/ProfileOnboardingPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
+import { RoomChatPage } from './pages/RoomChatPage';
+import { RoomsListPage } from './pages/RoomsListPage';
 import { VerifyOtpPage } from './pages/VerifyOtpPage';
 import { WorkerInviteDetailPage } from './pages/WorkerInviteDetailPage';
 import { WorkerPublicProfilePage } from './pages/WorkerPublicProfilePage';
+import { WorkshopDetailPage } from './pages/WorkshopDetailPage';
 
 function RootRedirect() {
   const { user, isBootstrapping, pendingPhone } = useAuth();
@@ -169,6 +172,30 @@ export function App() {
             element={
               <ProtectedRoute stage="authenticated">
                 <WorkerInviteDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/rooms"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <RoomsListPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/rooms/:id"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <RoomChatPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/workshops/:id"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <WorkshopDetailPage />
               </ProtectedRoute>
             }
           />

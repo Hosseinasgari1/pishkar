@@ -46,25 +46,27 @@ if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && systemc
     sudo systemctl restart pishkar-backend
   fi
   echo "Restarted pishkar-backend service."
-elif [ -f "$BACKEND_DIR/data/gunicorn.pid" ] || [ -f /run/pishkar-gunicorn.pid ] || pgrep -f "gunicorn config.wsgi:application" >/dev/null 2>&1; then
+elif [ -f "$BACKEND_DIR/data/daphne.pid" ] || [ -f "$BACKEND_DIR/data/gunicorn.pid" ] || [ -f /run/pishkar-gunicorn.pid ] || pgrep -f "config\.(wsgi|asgi):application" >/dev/null 2>&1; then
   if [ "$(id -u)" -eq 0 ]; then
-    pkill -f "gunicorn config.wsgi:application" || true
+    pkill -f "config.wsgi:application" || true
+    pkill -f "config.asgi:application" || true
     sleep 1
     if id www-data >/dev/null 2>&1; then
-      su -s /bin/sh www-data -c "cd '$BACKEND_DIR' && '$VENV_DIR/bin/gunicorn' config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120 --daemon --pid '$BACKEND_DIR/data/gunicorn.pid'"
+      su -s /bin/sh www-data -c "cd '$BACKEND_DIR' && nohup '$VENV_DIR/bin/daphne' -b 127.0.0.1 -p 8000 config.asgi:application >/tmp/pishkar-daphne.log 2>&1 & echo \$! > '$BACKEND_DIR/data/daphne.pid'"
     else
-      sh -c "cd '$BACKEND_DIR' && '$VENV_DIR/bin/gunicorn' config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120 --daemon --pid '$BACKEND_DIR/data/gunicorn.pid'"
+      sh -c "cd '$BACKEND_DIR' && nohup '$VENV_DIR/bin/daphne' -b 127.0.0.1 -p 8000 config.asgi:application >/tmp/pishkar-daphne.log 2>&1 & echo \$! > '$BACKEND_DIR/data/daphne.pid'"
     fi
   else
-    sudo pkill -f "gunicorn config.wsgi:application" || true
+    sudo pkill -f "config.wsgi:application" || true
+    sudo pkill -f "config.asgi:application" || true
     sleep 1
     if id www-data >/dev/null 2>&1; then
-      sudo su -s /bin/sh www-data -c "cd '$BACKEND_DIR' && '$VENV_DIR/bin/gunicorn' config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120 --daemon --pid '$BACKEND_DIR/data/gunicorn.pid'"
+      sudo su -s /bin/sh www-data -c "cd '$BACKEND_DIR' && nohup '$VENV_DIR/bin/daphne' -b 127.0.0.1 -p 8000 config.asgi:application >/tmp/pishkar-daphne.log 2>&1 & echo \$! > '$BACKEND_DIR/data/daphne.pid'"
     else
-      sudo sh -c "cd '$BACKEND_DIR' && '$VENV_DIR/bin/gunicorn' config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120 --daemon --pid '$BACKEND_DIR/data/gunicorn.pid'"
+      sudo sh -c "cd '$BACKEND_DIR' && nohup '$VENV_DIR/bin/daphne' -b 127.0.0.1 -p 8000 config.asgi:application >/tmp/pishkar-daphne.log 2>&1 & echo \$! > '$BACKEND_DIR/data/daphne.pid'"
     fi
   fi
-  echo "Restarted Gunicorn daemon."
+  echo "Restarted Daphne ASGI daemon."
 else
   echo "Note: pishkar-backend.service not installed yet. Run deploy/setup_server.sh to configure Nginx & systemd."
 fi

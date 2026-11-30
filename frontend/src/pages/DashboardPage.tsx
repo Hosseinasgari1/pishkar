@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Briefcase, PlusCircle, Search, Sparkles, Wrench } from 'lucide-react';
+import { Briefcase, MessageSquare, PlusCircle, Search, Sparkles, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { chatApi } from '../api/chatApi';
 import { jobsApi } from '../api/jobsApi';
 import { profileApi } from '../api/profileApi';
 import { EmployerJobRequest, ProfilePayload, WorkerInboxResponse } from '../api/types';
@@ -15,6 +16,7 @@ export function DashboardPage() {
   const [requests, setRequests] = useState<EmployerJobRequest[]>([]);
   const [inbox, setInbox] = useState<WorkerInboxResponse | null>(null);
   const [openJobsCount, setOpenJobsCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -34,15 +36,17 @@ export function DashboardPage() {
 
     async function fetchSummary() {
       try {
-        const [reqs, invs, explore] = await Promise.all([
+        const [reqs, invs, explore, unread] = await Promise.all([
           jobsApi.listRequests(),
           jobsApi.getInvites(),
           jobsApi.exploreJobs(),
+          chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
         ]);
         if (!active) return;
         setRequests(reqs);
         setInbox(invs);
         setOpenJobsCount(explore.results.length);
+        setUnreadChatCount(unread.unread_count);
       } catch {
         // Ignore transient polling failures
       }
@@ -136,6 +140,23 @@ export function DashboardPage() {
           <span className="stat-label">دعوت مستقیم جدید</span>
         </div>
       </div>
+
+      <Link to="/rooms" className="callout-banner" style={{ textDecoration: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+          <span className="callout-icon">
+            <MessageSquare size={20} />
+          </span>
+          <div>
+            <strong>پیام‌ها و اتاق‌های کار</strong>
+            <div className="field-hint">
+              گفتگوی مستقیم، ارسال تصویر و فایل با نیروهای انتخاب‌شده و کارفرمایان
+            </div>
+          </div>
+        </div>
+        <span className="btn-secondary btn-sm">
+          {unreadChatCount > 0 ? `${unreadChatCount} پیام جدید` : 'ورود به پیام‌ها'}
+        </span>
+      </Link>
 
       {inbox && inbox.pending.length > 0 && (
         <div className="panel-card panel-card--highlight">

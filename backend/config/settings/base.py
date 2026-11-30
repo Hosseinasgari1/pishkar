@@ -1,6 +1,7 @@
 from datetime import timedelta
 import os
 from pathlib import Path
+import sys
 
 from dotenv import load_dotenv
 
@@ -31,6 +32,7 @@ DEBUG = _env_bool("DEBUG", False)
 ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
 
 INSTALLED_APPS = [
+    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -38,6 +40,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     # Third-party
+    "channels",
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
@@ -47,6 +50,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.profiles",
     "apps.jobs",
+    "apps.chat",
 ]
 
 MIDDLEWARE = [
@@ -136,6 +140,7 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_THROTTLE_RATES": {
         "otp_phone": os.getenv("OTP_HOURLY_RATE", "10/hour"),
+        "chat_message": os.getenv("CHAT_MESSAGE_RATE", "30/minute"),
     },
 }
 
@@ -164,6 +169,30 @@ OTP_MAX_ATTEMPTS = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
 JOB_INVITE_TTL_SECONDS = int(os.getenv("JOB_INVITE_TTL_SECONDS", "600"))
 JOB_INVITE_BATCH_SIZE = int(os.getenv("JOB_INVITE_BATCH_SIZE", "3"))
 JOB_MEDIA_STORAGE_BACKEND = os.getenv("JOB_MEDIA_STORAGE_BACKEND", "local")
+
+# Chat & Channels configuration
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+_RUNNING_TESTS = len(sys.argv) > 1 and sys.argv[1] == "test"
+if REDIS_URL and not _RUNNING_TESTS:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [REDIS_URL],
+            },
+        }
+    }
+else:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+        }
+    }
+
+CHAT_MESSAGE_MAX_LENGTH = int(os.getenv("CHAT_MESSAGE_MAX_LENGTH", "2000"))
+CHAT_MESSAGE_RATE_LIMIT = int(os.getenv("CHAT_MESSAGE_RATE_LIMIT", "30"))
+CHAT_ATTACHMENT_URL_TTL = int(os.getenv("CHAT_ATTACHMENT_URL_TTL", "300"))
+CHAT_ATTACHMENT_SIGNING_SALT = "pishkar-chat-attachment-v1"
 
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = _env_list(

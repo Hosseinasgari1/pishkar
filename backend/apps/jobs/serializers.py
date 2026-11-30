@@ -157,6 +157,7 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
     work_modes = serializers.SerializerMethodField()
     portfolio_count = serializers.SerializerMethodField()
     credentials_count = serializers.SerializerMethodField()
+    room_id = serializers.SerializerMethodField()
 
     class Meta:
         model = JobInvite
@@ -173,6 +174,7 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
             "work_modes",
             "portfolio_count",
             "credentials_count",
+            "room_id",
             "status",
             "round",
             "responded_at",
@@ -221,6 +223,14 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
     def get_credentials_count(self, obj: JobInvite) -> int:
         return len(obj.worker.credentials.all())
 
+    def get_room_id(self, obj: JobInvite) -> int | None:
+        if obj.status != JobInvite.Status.SELECTED:
+            return None
+        from apps.chat.models import WorkRoom
+
+        room = WorkRoom.objects.filter(request_id=obj.request_id, worker_id=obj.worker_id).only("id").first()
+        return room.id if room else None
+
 
 class EmployerJobRequestSerializer(serializers.ModelSerializer):
     category = serializers.SerializerMethodField()
@@ -228,6 +238,8 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
     candidates = serializers.SerializerMethodField()
     accepted_count = serializers.SerializerMethodField()
     pending_count = serializers.SerializerMethodField()
+    workshop_id = serializers.SerializerMethodField()
+    room_id = serializers.SerializerMethodField()
 
     class Meta:
         model = JobRequest
@@ -249,6 +261,8 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
             "candidates",
             "accepted_count",
             "pending_count",
+            "workshop_id",
+            "room_id",
             "created_at",
             "updated_at",
         )
@@ -278,6 +292,24 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
 
     def get_pending_count(self, obj: JobRequest) -> int:
         return sum(1 for inv in obj.invites.all() if inv.status == JobInvite.Status.PENDING)
+
+    def get_workshop_id(self, obj: JobRequest) -> int | None:
+        if obj.status != JobRequest.Status.MATCHED:
+            return None
+        from apps.chat.models import Workshop
+
+        ws = Workshop.objects.filter(request_id=obj.id).only("id").first()
+        return ws.id if ws else None
+
+    def get_room_id(self, obj: JobRequest) -> int | None:
+        if obj.status != JobRequest.Status.MATCHED:
+            return None
+        from apps.chat.models import WorkRoom
+
+        rooms = list(WorkRoom.objects.filter(request_id=obj.id).only("id", "workshop_id")[:2])
+        if len(rooms) == 1 and rooms[0].workshop_id is None:
+            return rooms[0].id
+        return None
 
 
 class SelectWorkersSerializer(serializers.Serializer):
@@ -318,6 +350,7 @@ class WorkerInviteJobSerializer(serializers.ModelSerializer):
 
 class WorkerInviteSerializer(serializers.ModelSerializer):
     job = WorkerInviteJobSerializer(source="request", read_only=True)
+    room_id = serializers.SerializerMethodField()
 
     class Meta:
         model = JobInvite
@@ -328,8 +361,21 @@ class WorkerInviteSerializer(serializers.ModelSerializer):
             "created_at",
             "expires_at",
             "responded_at",
+            "room_id",
             "job",
         )
+
+    def get_room_id(self, obj: JobInvite) -> int | None:
+        if obj.status != JobInvite.Status.SELECTED:
+            return None
+        from apps.chat.models import WorkRoom
+
+        room = (
+            WorkRoom.objects.filter(request_id=obj.request_id, worker_id=obj.worker_id)
+            .only("id")
+            .first()
+        )
+        return room.id if room else None
 
 
 class ExploreJobSerializer(serializers.ModelSerializer):

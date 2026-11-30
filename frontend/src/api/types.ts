@@ -240,6 +240,7 @@ export interface EmployerCandidate {
   work_modes: WorkMode[];
   portfolio_count?: number;
   credentials_count?: number;
+  room_id?: number | null;
   status: JobInviteStatus;
   round: number;
   responded_at: string | null;
@@ -263,6 +264,8 @@ export interface EmployerJobRequest {
   candidates: EmployerCandidate[];
   accepted_count: number;
   pending_count: number;
+  workshop_id?: number | null;
+  room_id?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -304,6 +307,7 @@ export interface WorkerInvite {
   created_at: string;
   expires_at: string;
   responded_at: string | null;
+  room_id?: number | null;
   job: WorkerInviteJob;
 }
 
@@ -336,4 +340,89 @@ export interface ExploreJobItem {
 export interface ExploreJobsResponse {
   worker_profile_completed: boolean;
   results: ExploreJobItem[];
+}
+
+export type WorkRoomStatus = 'active' | 'completed' | 'cancelled';
+export type ChatMessageKind = 'text' | 'image' | 'file' | 'system';
+
+export interface ChatParticipant {
+  id: number;
+  full_name: string;
+  headline: string;
+  city: string;
+  avatar: string | null;
+  is_verified: boolean;
+  role_in_room: 'employer' | 'worker';
+}
+
+export interface ChatMessage {
+  id: number;
+  room_id: number;
+  sender_id: number | null;
+  sender_name: string | null;
+  kind: ChatMessageKind;
+  body: string;
+  attachment_url: string | null;
+  attachment_name: string;
+  attachment_size: number | null;
+  attachment_mime: string;
+  created_at: string;
+}
+
+export interface WorkRoomSummary {
+  id: number;
+  request_id: number;
+  workshop_id: number | null;
+  workshop_title: string | null;
+  status: WorkRoomStatus;
+  my_role: 'employer' | 'worker';
+  counterpart: ChatParticipant;
+  job_summary: {
+    id: number;
+    category_name: string;
+    description: string;
+    work_mode: JobWorkMode;
+    workers_needed: number;
+    is_urgent: boolean;
+    start_at: string | null;
+  };
+  last_message: ChatMessage | null;
+  unread_count: number;
+  other_last_read_message_id: number;
+  last_message_at: string | null;
+  created_at: string;
+  deposit_requested_amount: number | null;
+  agreed_amount: number | null;
+}
+
+export interface WorkRoomDetail extends WorkRoomSummary {
+  job_detail: {
+    id: number;
+    category_name: string;
+    description: string;
+    metrics: Record<string, string>;
+    work_mode: JobWorkMode;
+    workers_needed: number;
+    is_urgent: boolean;
+    start_at: string | null;
+    address: string | null;
+    media: JobMediaItem[];
+  };
+}
+
+export interface ChatMessagesPage {
+  results: ChatMessage[];
+  has_more: boolean;
+  next_before: number | null;
+}
+
+export interface WorkshopDetail {
+  id: number;
+  request_id: number;
+  title: string;
+  category_name: string;
+  description: string;
+  workers_needed: number;
+  created_at: string;
+  rooms: WorkRoomSummary[];
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Check, Clock, X } from 'lucide-react';
+import { ArrowRight, Check, Clock, MessageSquare, X } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
@@ -140,8 +140,24 @@ export function WorkerInviteDetailPage() {
           )}
 
           {invite.status === 'selected' && (
-            <div className="alert alert-success" style={{ marginBottom: 0 }}>
-              تبریک! کارفرما شما را برای این کار انتخاب کرده است.
+            <div
+              className="alert alert-success"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                marginBottom: 0,
+              }}
+            >
+              <span>تبریک! کارفرما شما را برای این کار انتخاب کرده است.</span>
+              {invite.room_id && (
+                <Link to={`/rooms/${invite.room_id}`} className="btn-primary btn-sm">
+                  <MessageSquare size={15} />
+                  <span>ورود به اتاق کار</span>
+                </Link>
+              )}
             </div>
           )}
 

@@ -198,7 +198,7 @@ User=www-data
 Group=www-data
 WorkingDirectory=$APP_DIR/backend
 EnvironmentFile=$APP_DIR/.env
-ExecStart=$APP_DIR/backend/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120
+ExecStart=$APP_DIR/backend/.venv/bin/daphne -b 127.0.0.1 -p 8000 config.asgi:application
 Restart=always
 RestartSec=3
 
@@ -242,7 +242,7 @@ else
   if [ -f /run/pishkar-gunicorn.pid ]; then
     kill "$(cat /run/pishkar-gunicorn.pid)" 2>/dev/null || true
   fi
-  su -s /bin/sh www-data -c "cd '$APP_DIR/backend' && '$APP_DIR/backend/.venv/bin/gunicorn' config.wsgi:application --bind 127.0.0.1:8000 --workers 3 --timeout 120 --daemon --pid /run/pishkar-gunicorn.pid"
+  su -s /bin/sh www-data -c "cd '$APP_DIR/backend' && nohup '$APP_DIR/backend/.venv/bin/daphne' -b 127.0.0.1 -p 8000 config.asgi:application >/tmp/pishkar-daphne.log 2>&1 & echo \$! > '$APP_DIR/backend/data/daphne.pid'"
 fi
 
 echo "==> [7/8] Configuring Nginx reverse proxy & static/media serving on port $APP_PORT..."
@@ -296,6 +296,17 @@ server {
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$forwarded_proto;
         proxy_read_timeout 120s;
+    }
+
+    location /ws/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$http_host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_read_timeout 86400s;
     }
 
     location /admin/ {

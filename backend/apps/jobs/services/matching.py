@@ -264,6 +264,8 @@ def reject_invite(invite_id: int, worker: User) -> JobInvite:
 
 
 def select_workers(job_request_id: int, employer: User, worker_ids: list[int]) -> JobRequest:
+    from apps.chat.services import create_rooms_for_matched_request
+
     unique_worker_ids = list(dict.fromkeys(worker_ids))
     if not unique_worker_ids:
         raise JobWorkflowError("حداقل یک نیروی کار باید انتخاب شود.")
@@ -274,6 +276,19 @@ def select_workers(job_request_id: int, employer: User, worker_ids: list[int]) -
             id=job_request_id,
             employer=employer,
         )
+
+        if job_request.status == JobRequest.Status.MATCHED:
+            existing_selected_ids = list(
+                JobInvite.objects.filter(
+                    request=job_request,
+                    status=JobInvite.Status.SELECTED,
+                ).values_list("worker_id", flat=True)
+            )
+            if set(unique_worker_ids) == set(existing_selected_ids):
+                create_rooms_for_matched_request(job_request, unique_worker_ids)
+                return job_request
+            raise JobWorkflowError("این درخواست کار قبلاً تکمیل شده است.")
+
         if job_request.status != JobRequest.Status.SEARCHING:
             raise JobWorkflowError("امکان انتخاب نیرو فقط در وضعیت در حال جستجو وجود دارد.")
 
@@ -308,6 +323,7 @@ def select_workers(job_request_id: int, employer: User, worker_ids: list[int]) -
 
         job_request.status = JobRequest.Status.MATCHED
         job_request.save(update_fields=["status", "updated_at"])
+        create_rooms_for_matched_request(job_request, unique_worker_ids)
         return job_request
 
 

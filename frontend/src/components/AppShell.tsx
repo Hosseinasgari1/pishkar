@@ -3,12 +3,15 @@ import {
   Briefcase,
   Download,
   Home,
+  MessageSquare,
   Plus,
   Search,
   ShieldCheck,
   User as UserIcon,
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { chatApi } from '../api/chatApi';
+import { createReconnectingWebSocket } from '../api/chatWs';
 import { jobsApi } from '../api/jobsApi';
 import { useAuth } from '../auth/AuthContext';
 import { usePwaInstall } from '../auth/usePwaInstall';
@@ -38,21 +41,24 @@ export function AppShell({
 
   const [workerPendingCount, setWorkerPendingCount] = useState(0);
   const [employerActionCount, setEmployerActionCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   useEffect(() => {
     let active = true;
 
     async function refreshBadges() {
       try {
-        const [inbox, list] = await Promise.all([
+        const [inbox, list, unread] = await Promise.all([
           jobsApi.getInvites(),
           jobsApi.listRequests(),
+          chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
         ]);
         if (!active) return;
         setWorkerPendingCount(inbox.pending_count);
         setEmployerActionCount(
           list.filter((item) => item.status === 'searching' && item.accepted_count > 0).length
         );
+        setUnreadChatCount(unread.unread_count);
       } catch {
         // Silent fallback on transient network issues
       }
@@ -67,6 +73,22 @@ export function AppShell({
       window.clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    const client = createReconnectingWebSocket('/ws/me/', {
+      onMessage: (data) => {
+        if (data.type === 'unread.update' && typeof data.unread_count === 'number') {
+          setUnreadChatCount(data.unread_count);
+        }
+      },
+    });
+    return () => client.close();
+  }, []);
+
+  const isRoomsActive =
+    pathname === '/rooms' ||
+    pathname.startsWith('/rooms/') ||
+    pathname.startsWith('/workshops/');
 
   const isSearchActive =
     pathname === '/jobs/search' ||
@@ -99,6 +121,13 @@ export function AppShell({
             </Link>
 
             <div className="pwa-topbar-actions">
+              <Link to="/rooms" className="topbar-user-pill" title="پیام‌ها و اتاق‌های کار">
+                <MessageSquare size={15} />
+                <span>پیام‌ها</span>
+                {unreadChatCount > 0 && (
+                  <span className="topbar-unread-badge">{unreadChatCount}</span>
+                )}
+              </Link>
               {canInstall && (
                 <button
                   type="button"
@@ -133,13 +162,13 @@ export function AppShell({
       </main>
 
       <nav className="bottom-nav" aria-label="ناوبری پایین صفحه">
-        <div className="bottom-nav-inner bottom-nav-inner--5">
+        <div className="bottom-nav-inner bottom-nav-inner--6">
           <NavLink
             to="/dashboard"
             className={({ isActive }) => `bottom-tab ${isActive ? 'is-active' : ''}`}
           >
             <span className="bottom-tab-icon">
-              <Home size={20} />
+              <Home size={19} />
             </span>
             <span className="bottom-tab-label">خانه</span>
           </NavLink>
@@ -149,7 +178,7 @@ export function AppShell({
             className={`bottom-tab ${isSearchActive ? 'is-active' : ''}`}
           >
             <span className="bottom-tab-icon">
-              <Search size={20} />
+              <Search size={19} />
               {workerPendingCount > 0 && (
                 <span className="bottom-tab-badge">{workerPendingCount}</span>
               )}
@@ -166,21 +195,34 @@ export function AppShell({
             }
           >
             <span className="bottom-cta-circle">
-              <Plus size={24} strokeWidth={2.5} />
+              <Plus size={22} strokeWidth={2.5} />
             </span>
           </NavLink>
+
+          <Link
+            to="/rooms"
+            className={`bottom-tab ${isRoomsActive ? 'is-active' : ''}`}
+          >
+            <span className="bottom-tab-icon">
+              <MessageSquare size={19} />
+              {unreadChatCount > 0 && (
+                <span className="bottom-tab-badge">{unreadChatCount}</span>
+              )}
+            </span>
+            <span className="bottom-tab-label">پیام‌ها</span>
+          </Link>
 
           <Link
             to="/my-jobs"
             className={`bottom-tab ${isMyJobsActive ? 'is-active' : ''}`}
           >
             <span className="bottom-tab-icon">
-              <Briefcase size={20} />
+              <Briefcase size={19} />
               {employerActionCount > 0 && (
                 <span className="bottom-tab-badge">{employerActionCount}</span>
               )}
             </span>
-            <span className="bottom-tab-label">کارهای من</span>
+            <span className="bottom-tab-label">کارها</span>
           </Link>
 
           <NavLink
@@ -188,7 +230,7 @@ export function AppShell({
             className={({ isActive }) => `bottom-tab ${isActive ? 'is-active' : ''}`}
           >
             <span className="bottom-tab-icon">
-              <UserIcon size={20} />
+              <UserIcon size={19} />
             </span>
             <span className="bottom-tab-label">پروفایل</span>
           </NavLink>

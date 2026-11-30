@@ -1,6 +1,6 @@
-# پیشکار — فاز ۱ و ۲: احراز هویت، پروفایل، ثبت درخواست کار و Matching
+# پیشکار — فاز ۱، ۲ و ۳: احراز هویت، پروفایل، Matching، اتاق کار و پیام‌رسان
 
-پیاده‌سازی فاز ۱ (ثبت‌نام، OTP، JWT، انتخاب نقش و پروفایل) و فاز ۲ (ثبت درخواست کار با مدیا، موتور matching با حداکثر ۳ دعوت همزمان، صندوق کار نیروی کار و انتخاب نهایی کارفرما).
+پیاده‌سازی فاز ۱ (ثبت‌نام، OTP، JWT و ویترین پروفایل)، فاز ۲ (ثبت درخواست کار با مدیا، موتور matching با حداکثر ۳ دعوت همزمان و انتخاب نهایی کارفرما) و فاز ۳ (کارگاه، اتاق کار یک‌به‌یک، پیام‌رسان بلادرنگ WebSocket با Channels/Redis + fallback REST و تب‌های رزرو فاز ۴).
 
 ---
 
@@ -16,6 +16,7 @@ pishkar/
 │   │   ├── accounts/        # User سفارشی، PhoneOTP، endpointهای احراز هویت
 │   │   ├── profiles/        # Profile، WorkerProfile، EmployerProfile، SkillCategory + fixture
 │   │   ├── jobs/            # JobRequest، JobMedia، JobInvite، matching و APIها
+│   │   ├── chat/            # Workshop، WorkRoom، RoomMember، Message، REST + WebSocket
 │   │   └── common/          # SmsBackend abstraction، نرمال‌سازی شماره موبایل، Throttle
 │   ├── Dockerfile
 │   ├── entrypoint.sh
@@ -249,6 +250,9 @@ npm run build
 | `JOB_INVITE_TTL_SECONDS` | `600` | مدت اعتبار دعوت‌نامه کار برای نیروی کار (ثانیه) |
 | `JOB_INVITE_BATCH_SIZE` | `3` | حداکثر تعداد دعوت فعال همزمان برای هر درخواست |
 | `JOB_MEDIA_STORAGE_BACKEND` | `local` | لایه ذخیره‌سازی مدیا (`local` یا مسیر کلاس Storage سفارشی) |
+| `REDIS_URL` | خالی (`InMemory`) | آدرس Redis برای Channels (`redis://redis:6379/0` در Docker) |
+| `CHAT_MESSAGE_RATE_LIMIT` | `30` | حداکثر پیام مجاز در دقیقه برای هر کاربر |
+| `CHAT_ATTACHMENT_URL_TTL` | `300` | مدت اعتبار لینک امضاشده دانلود فایل چت (ثانیه) |
 
 ---
 
@@ -304,3 +308,21 @@ npm run build
 | `GET` | `/api/invites/{id}/` | جزئیات کار و مدیا (بدون اطلاعات تماس کارفرما) |
 | `POST` | `/api/invites/{id}/accept/` | پذیرش دعوت |
 | `POST` | `/api/invites/{id}/reject/` | رد دعوت و جایگزینی خودکار نیروی بعدی |
+
+---
+
+## APIهای فاز ۳ (اتاق کار، کارگاه و پیام‌رسان)
+
+| متد | مسیر | توضیح |
+|---|---|---|
+| `GET` | `/api/rooms/` | لیست اتاق‌های کار کاربر با آخرین پیام و تعداد خوانده‌نشده |
+| `GET` | `/api/rooms/{id}/` | جزئیات اتاق، خلاصه درخواست و مدیا |
+| `GET` | `/api/rooms/{id}/messages/?before=<id>&limit=30` | تاریخچه پیام‌ها با cursor pagination |
+| `POST` | `/api/rooms/{id}/messages/` | ارسال پیام متنی (fallback REST) |
+| `POST` | `/api/rooms/{id}/attachments/` | آپلود تصویر (تا ۵MB) یا فایل (تا ۱۰MB) با magic bytes |
+| `GET` | `/api/rooms/{id}/attachments/{mid}/download/` | دانلود امن ضمیمه فقط برای اعضای اتاق |
+| `POST` | `/api/rooms/{id}/read/` | ثبت آخرین پیام خوانده‌شده |
+| `GET` | `/api/workshops/{id}/` | نمای کارگاه و اتاق‌هایش (فقط کارفرما) |
+| `GET` | `/api/me/unread-count/` | مجموع پیام‌های خوانده‌نشده |
+| `WS` | `/ws/rooms/{id}/?token=<jwt>` | کانال بلادرنگ اتاق (`message.new`, `message.read`, `typing`) |
+| `WS` | `/ws/me/?token=<jwt>` | کانال زنده badge خوانده‌نشده و آپدیت لیست اتاق‌ها |
