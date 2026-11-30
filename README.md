@@ -253,6 +253,12 @@ npm run build
 | `REDIS_URL` | خالی (`InMemory`) | آدرس Redis برای Channels (`redis://redis:6379/0` در Docker) |
 | `CHAT_MESSAGE_RATE_LIMIT` | `30` | حداکثر پیام مجاز در دقیقه برای هر کاربر |
 | `CHAT_ATTACHMENT_URL_TTL` | `300` | مدت اعتبار لینک امضاشده دانلود فایل چت (ثانیه) |
+| `PLATFORM_FEE_PERCENT` | `0` | درصد کمیسیون پلتفرم از مبلغ نهایی (۰ تا ۱۰۰) |
+| `PAYMENT_GATEWAY_BACKEND` | `fake` | کلاس درگاه پرداخت (`fake` یا مسیر کلاس درگاه واقعی) |
+| `FAKE_GATEWAY_ENABLED` | مطابق `DEBUG` | فعال‌سازی درگاه تستی `/pay/fake` |
+| `DEPOSIT_CONFIRM_TIMEOUT_HOURS` | `24` | مهلت تایید/شروع بیعانه (ساعت) |
+| `FINAL_RELEASE_AUTO_HOURS` | `72` | مهلت آزادسازی خودکار پس از اعلام اتمام کار (ساعت) |
+| `MIN_WITHDRAW_AMOUNT` | `50000` | حداقل مبلغ درخواست برداشت (تومان) |
 
 ---
 
@@ -326,3 +332,28 @@ npm run build
 | `GET` | `/api/me/unread-count/` | مجموع پیام‌های خوانده‌نشده |
 | `WS` | `/ws/rooms/{id}/?token=<jwt>` | کانال بلادرنگ اتاق (`message.new`, `message.read`, `typing`) |
 | `WS` | `/ws/me/?token=<jwt>` | کانال زنده badge خوانده‌نشده و آپدیت لیست اتاق‌ها |
+
+---
+
+## APIهای فاز ۴ (کیف پول، پرداخت امانی، برداشت و اختلاف)
+
+| متد | مسیر | توضیح |
+|---|---|---|
+| `GET` | `/api/wallet/` | موجودی شخصی + تاریخچه تراکنش‌ها (صفحه‌بندی) |
+| `POST` | `/api/wallet/topup/` | شروع شارژ درگاه (`Idempotency-Key`) |
+| `GET/POST` | `/api/payments/callback/` | بازگشت درگاه و تایید سمت سرور |
+| `POST` | `/api/rooms/{id}/payment-requests/` | درخواست بیعانه یا مبلغ نهایی توسط نیروی کار |
+| `POST` | `/api/payment-requests/{id}/accept/` | قبول مبلغ توسط کارفرما |
+| `POST` | `/api/payment-requests/{id}/fund/` | واریز به کیف پول امانی اتاق (`Idempotency-Key`) |
+| `POST` | `/api/rooms/{id}/arrived/` | اعلام حضور نیروی کار |
+| `POST` | `/api/rooms/{id}/confirm-arrival/` | تایید حضور و آزادسازی بیعانه (`Idempotency-Key`) |
+| `POST` | `/api/rooms/{id}/mark-done/` | اعلام اتمام کار توسط نیروی کار |
+| `POST` | `/api/rooms/{id}/release/` | تایید و آزادسازی نهایی با کسر کمیسیون (`Idempotency-Key`) |
+| `POST` | `/api/rooms/{id}/cancel/` | لغو پیش از شروع و بازگشت وجه امانی |
+| `POST` | `/api/rooms/{id}/disputes/` | ثبت اختلاف و فریز وجه امانی تا تصمیم ادمین |
+| `GET` | `/api/rooms/{id}/wallet/` | وضعیت مالی اتاق، درخواست‌ها و اختلاف‌ها |
+| `GET/POST` | `/api/withdrawals/` | لیست و ثبت درخواست برداشت با شبا (تایید و پرداخت از Django Admin) |
+
+دستورات مدیریتی فاز ۴:
+- `python manage.py reconcile_wallets`: تطبیق `Wallet.balance` با مجموع تراکنش‌های `succeeded`
+- `python manage.py process_payment_timeouts`: آزادسازی خودکار ۷۲ ساعته و انقضای بیعانه

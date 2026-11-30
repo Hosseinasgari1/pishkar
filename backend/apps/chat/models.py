@@ -73,9 +73,14 @@ class WorkRoom(models.Model):
     last_message_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    # Reserved for Phase 4 (payments & escrow)
+    # Reserved / Phase 4 escrow & workflow tracking
     deposit_requested_amount = models.PositiveBigIntegerField(null=True, blank=True)
     agreed_amount = models.PositiveBigIntegerField(null=True, blank=True)
+    worker_arrived_at = models.DateTimeField(null=True, blank=True)
+    arrival_confirmed_at = models.DateTimeField(null=True, blank=True)
+    worker_marked_done_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-last_message_at", "-created_at", "-id"]
@@ -154,6 +159,7 @@ class Message(models.Model):
     attachment_name = models.CharField(max_length=255, blank=True, default="")
     attachment_size = models.PositiveBigIntegerField(null=True, blank=True)
     attachment_mime = models.CharField(max_length=120, blank=True, default="")
+    meta = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

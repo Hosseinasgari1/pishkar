@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Max, Q
 
+from apps.chat.filters import mask_contact_info
 from apps.chat.models import Message, RoomMember, Workshop, WorkRoom
 from apps.chat.serializers import serialize_message
 from apps.jobs.models import JobRequest
@@ -196,8 +197,9 @@ def send_message(
     attachment_name: str = "",
     attachment_size: int | None = None,
     attachment_mime: str = "",
+    meta: dict | None = None,
 ) -> Message:
-    """Validate, persist, update read-state, and broadcast a room message (shared by REST & WS)."""
+    """Validate, mask contact info, persist, update read-state, and broadcast a room message."""
     cleaned_body = (body or "").replace("\x00", "").strip()
     max_len = int(getattr(settings, "CHAT_MESSAGE_MAX_LENGTH", 2000))
     if len(cleaned_body) > max_len:
@@ -212,6 +214,12 @@ def send_message(
 
     if sender is not None and resolved_kind != Message.Kind.SYSTEM:
         enforce_message_rate_limit(sender.id)
+        if cleaned_body:
+            cleaned_body = mask_contact_info(
+                cleaned_body,
+                room_id=room_id,
+                sender_id=sender.id,
+            )
 
     with transaction.atomic():
         room = WorkRoom.objects.select_related("employer", "worker").filter(pk=room_id).first()
@@ -234,6 +242,7 @@ def send_message(
             attachment_name=attachment_name,
             attachment_size=attachment_size,
             attachment_mime=attachment_mime,
+            meta=meta or {},
         )
 
         room.last_message_at = msg.created_at

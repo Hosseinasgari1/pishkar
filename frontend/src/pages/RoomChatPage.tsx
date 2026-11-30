@@ -22,7 +22,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { chatApi } from '../api/chatApi';
 import { createReconnectingWebSocket, ReconnectingWsClient, WsConnectionStatus } from '../api/chatWs';
 import { extractApiErrorMessage } from '../api/client';
@@ -30,6 +30,7 @@ import { ChatMessage, WorkRoomDetail } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
 import { getWorkModeLabel } from '../components/jobLabels';
+import { RoomWalletTab } from '../components/RoomWalletTab';
 
 interface LocalPendingMessage {
   tempId: string;
@@ -53,8 +54,12 @@ function formatBytes(size: number | null): string {
 
 export function RoomChatPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const roomId = Number(id);
   const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState<'chat' | 'wallet'>(() =>
+    searchParams.get('tab') === 'wallet' ? 'wallet' : 'chat'
+  );
 
   const [room, setRoom] = useState<WorkRoomDetail | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -419,21 +424,33 @@ export function RoomChatPage() {
           </div>
         </header>
 
-        {/* Reserved Feature Tabs Bar */}
+        {/* Feature Tabs Bar */}
         <div className="chat-reserved-tabs" role="tablist" aria-label="بخش‌های اتاق کار">
-          <button type="button" role="tab" aria-selected="true" className="chat-room-tab is-active">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'chat'}
+            className={`chat-room-tab ${activeTab === 'chat' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveTab('chat');
+              setSearchParams({}, { replace: true });
+            }}
+          >
             <MessageSquare size={15} />
             <span>گفتگو</span>
           </button>
           <button
             type="button"
-            disabled
-            className="chat-room-tab is-disabled"
-            title="در فاز ۴ فعال می‌شود"
+            role="tab"
+            aria-selected={activeTab === 'wallet'}
+            className={`chat-room-tab ${activeTab === 'wallet' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveTab('wallet');
+              setSearchParams({ tab: 'wallet' }, { replace: true });
+            }}
           >
             <Wallet size={15} />
-            <span>کیف پول</span>
-            <span className="soon-tag">به‌زودی</span>
+            <span>کیف پول امانی</span>
           </button>
           <button
             type="button"
@@ -463,44 +480,69 @@ export function RoomChatPage() {
           </div>
         )}
 
-        {/* Messages Stream */}
-        <div
-          ref={streamRef}
-          className="chat-messages-stream"
-          onScroll={handleStreamScroll}
-        >
-          {isLoading ? (
-            <div className="loading-card" style={{ margin: 'auto' }}>
-              <div className="spinner" />
-              <p>در حال بارگذاری گفتگو...</p>
-            </div>
-          ) : (
-            <>
-              {hasMore && (
-                <div className="chat-load-older-wrap">
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    disabled={loadingOlder}
-                    onClick={() => void loadOlderMessages()}
-                  >
-                    <ChevronUp size={15} />
-                    <span>{loadingOlder ? 'در حال دریافت...' : 'مشاهده پیام‌های قبلی'}</span>
-                  </button>
+        {activeTab === 'wallet' ? (
+          <div className="chat-messages-stream">
+            <RoomWalletTab roomId={roomId} onDataChanged={() => void fetchInitial()} />
+          </div>
+        ) : (
+          <>
+            {/* Messages Stream */}
+            <div
+              ref={streamRef}
+              className="chat-messages-stream"
+              onScroll={handleStreamScroll}
+            >
+              {isLoading ? (
+                <div className="loading-card" style={{ margin: 'auto' }}>
+                  <div className="spinner" />
+                  <p>در حال بارگذاری گفتگو...</p>
                 </div>
-              )}
-
-              {messages.map((msg) => {
-                if (msg.kind === 'system') {
-                  return (
-                    <div key={msg.id} className="chat-system-msg">
-                      <div className="chat-system-bubble">
-                        <p>{msg.body}</p>
-                        <span>{formatClock(msg.created_at)}</span>
-                      </div>
+              ) : (
+                <>
+                  {hasMore && (
+                    <div className="chat-load-older-wrap">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        disabled={loadingOlder}
+                        onClick={() => void loadOlderMessages()}
+                      >
+                        <ChevronUp size={15} />
+                        <span>{loadingOlder ? 'در حال دریافت...' : 'مشاهده پیام‌های قبلی'}</span>
+                      </button>
                     </div>
-                  );
-                }
+                  )}
+
+                  {messages.map((msg) => {
+                    if (msg.kind === 'system') {
+                      const isPayRequestCard = msg.meta?.event === 'payment_requested';
+                      return (
+                        <div key={msg.id} className="chat-system-msg">
+                          <div
+                            className={`chat-system-bubble ${
+                              isPayRequestCard ? 'chat-system-payment-card' : ''
+                            }`}
+                          >
+                            <p>{msg.body}</p>
+                            {isPayRequestCard && (
+                              <button
+                                type="button"
+                                className="btn-primary btn-sm"
+                                style={{ marginTop: '0.45rem' }}
+                                onClick={() => {
+                                  setActiveTab('wallet');
+                                  setSearchParams({ tab: 'wallet' }, { replace: true });
+                                }}
+                              >
+                                <Wallet size={14} />
+                                <span>مشاهده و پرداخت در کیف پول</span>
+                              </button>
+                            )}
+                            <span>{formatClock(msg.created_at)}</span>
+                          </div>
+                        </div>
+                      );
+                    }
 
                 const isMine = msg.sender_id === user?.id;
                 const isReadByOther = isMine && otherLastReadId >= msg.id;
@@ -650,6 +692,8 @@ export function RoomChatPage() {
               <Send size={18} />
             </button>
           </div>
+        )}
+          </>
         )}
       </div>
 

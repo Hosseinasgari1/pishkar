@@ -8,6 +8,7 @@ import {
   Search,
   ShieldCheck,
   User as UserIcon,
+  Wallet,
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { chatApi } from '../api/chatApi';
@@ -121,6 +122,10 @@ export function AppShell({
             </Link>
 
             <div className="pwa-topbar-actions">
+              <Link to="/wallet" className="topbar-user-pill" title="کیف پول امانی">
+                <Wallet size={15} />
+                <span>کیف پول</span>
+              </Link>
               <Link to="/rooms" className="topbar-user-pill" title="پیام‌ها و اتاق‌های کار">
                 <MessageSquare size={15} />
                 <span>پیام‌ها</span>

@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "apps.profiles",
     "apps.jobs",
     "apps.chat",
+    "apps.payments",
 ]
 
 MIDDLEWARE = [
@@ -141,6 +142,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "otp_phone": os.getenv("OTP_HOURLY_RATE", "10/hour"),
         "chat_message": os.getenv("CHAT_MESSAGE_RATE", "30/minute"),
+        "payment_ops": os.getenv("PAYMENT_OPS_RATE", "60/minute"),
     },
 }
 
@@ -193,6 +195,17 @@ CHAT_MESSAGE_MAX_LENGTH = int(os.getenv("CHAT_MESSAGE_MAX_LENGTH", "2000"))
 CHAT_MESSAGE_RATE_LIMIT = int(os.getenv("CHAT_MESSAGE_RATE_LIMIT", "30"))
 CHAT_ATTACHMENT_URL_TTL = int(os.getenv("CHAT_ATTACHMENT_URL_TTL", "300"))
 CHAT_ATTACHMENT_SIGNING_SALT = "pishkar-chat-attachment-v1"
+
+# Payments & Escrow configuration (all monetary amounts are integers in TOMAN)
+PLATFORM_FEE_PERCENT = int(os.getenv("PLATFORM_FEE_PERCENT", "0"))
+PAYMENT_GATEWAY_BACKEND = os.getenv("PAYMENT_GATEWAY_BACKEND", "fake")
+FAKE_GATEWAY_ENABLED = _env_bool(
+    "FAKE_GATEWAY_ENABLED",
+    DEBUG or _env_bool("EXPOSE_TEST_OTP", False),
+)
+DEPOSIT_CONFIRM_TIMEOUT_HOURS = int(os.getenv("DEPOSIT_CONFIRM_TIMEOUT_HOURS", "24"))
+FINAL_RELEASE_AUTO_HOURS = int(os.getenv("FINAL_RELEASE_AUTO_HOURS", "72"))
+MIN_WITHDRAW_AMOUNT = int(os.getenv("MIN_WITHDRAW_AMOUNT", "50000"))
 
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = _env_list(

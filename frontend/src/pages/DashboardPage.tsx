@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Briefcase, MessageSquare, PlusCircle, Search, Sparkles, Wrench } from 'lucide-react';
+import { Briefcase, MessageSquare, PlusCircle, Search, Sparkles, Wallet, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { chatApi } from '../api/chatApi';
 import { jobsApi } from '../api/jobsApi';
@@ -156,6 +156,21 @@ export function DashboardPage() {
         <span className="btn-secondary btn-sm">
           {unreadChatCount > 0 ? `${unreadChatCount} پیام جدید` : 'ورود به پیام‌ها'}
         </span>
+      </Link>
+
+      <Link to="/wallet" className="callout-banner" style={{ textDecoration: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+          <span className="callout-icon">
+            <Wallet size={20} />
+          </span>
+          <div>
+            <strong>کیف پول و پرداخت امانی</strong>
+            <div className="field-hint">
+              شارژ کیف پول، مشاهده تراکنش‌های دفتر کل و ثبت درخواست برداشت
+            </div>
+          </div>
+        </div>
+        <span className="btn-secondary btn-sm">مشاهده کیف پول</span>
       </Link>
 
       {inbox && inbox.pending.length > 0 && (

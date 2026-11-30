@@ -80,7 +80,7 @@ services:
       DB_ENGINE: postgres
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-    command: ["sh", "-c", "while true; do python manage.py expire_invites; sleep 60; done"]
+    command: ["sh", "-c", "while true; do python manage.py expire_invites; python manage.py process_payment_timeouts; sleep 60; done"]
 
   nginx:
     build:

@@ -4176,3 +4176,237 @@ select {
   font-size: 0.82rem;
   font-weight: 700;
 }
+
+/* =====================================================================
+   Phase 4: Wallet, FakeGateway & Room Escrow Tab
+   ===================================================================== */
+
+.chat-system-payment-card {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  padding: 0.7rem 0.95rem;
+}
+
+.wallet-balance-hero {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 65%, #0284c7 100%);
+  color: #fff;
+  border-radius: 20px;
+  padding: 1.25rem;
+  box-shadow: 0 16px 32px -12px rgba(37, 99, 235, 0.45);
+}
+
+.wallet-balance-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.wallet-hero-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wallet-hero-label {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.9;
+}
+
+.wallet-hero-amount {
+  margin: 0.15rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.wallet-currency-chip {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.wallet-hero-note {
+  margin: 0.85rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.9;
+}
+
+.wallet-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+}
+
+@media (min-width: 720px) {
+  .wallet-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.wallet-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.wallet-preset-btn {
+  padding: 0.36rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.wallet-preset-btn.is-active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.wallet-tx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.tx-dir-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tx-dir-icon.is-in {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.tx-dir-icon.is-out {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.tx-amount-in {
+  color: #15803d;
+  font-size: 0.9rem;
+}
+
+.tx-amount-out {
+  color: #b91c1c;
+  font-size: 0.9rem;
+}
+
+.wallet-pagination {
+  margin-top: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.room-wallet-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-bottom: 1.5rem;
+}
+
+.room-escrow-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@media (min-width: 720px) {
+  .room-escrow-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.room-escrow-stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.room-escrow-stat.is-primary {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.room-escrow-stat span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.room-escrow-stat strong {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.room-actions-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.room-pr-card {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 0.75rem;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.room-pr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.room-workflow-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.room-workflow-hints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}

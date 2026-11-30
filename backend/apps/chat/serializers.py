@@ -96,6 +96,7 @@ def serialize_message(
         "attachment_name": msg.attachment_name,
         "attachment_size": msg.attachment_size,
         "attachment_mime": msg.attachment_mime,
+        "meta": msg.meta or {},
         "created_at": msg.created_at.isoformat(),
     }
 
@@ -119,6 +120,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "attachment_name",
             "attachment_size",
             "attachment_mime",
+            "meta",
             "created_at",
         )
 
@@ -188,6 +190,15 @@ def serialize_room_summary(
         "created_at": room.created_at.isoformat(),
         "deposit_requested_amount": room.deposit_requested_amount,
         "agreed_amount": room.agreed_amount,
+        "worker_arrived_at": room.worker_arrived_at.isoformat() if room.worker_arrived_at else None,
+        "arrival_confirmed_at": (
+            room.arrival_confirmed_at.isoformat() if room.arrival_confirmed_at else None
+        ),
+        "worker_marked_done_at": (
+            room.worker_marked_done_at.isoformat() if room.worker_marked_done_at else None
+        ),
+        "completed_at": room.completed_at.isoformat() if room.completed_at else None,
+        "cancelled_at": room.cancelled_at.isoformat() if room.cancelled_at else None,
     }
 
 

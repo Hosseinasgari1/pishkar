@@ -366,6 +366,7 @@ export interface ChatMessage {
   attachment_name: string;
   attachment_size: number | null;
   attachment_mime: string;
+  meta?: Record<string, unknown>;
   created_at: string;
 }
 
@@ -425,4 +426,125 @@ export interface WorkshopDetail {
   workers_needed: number;
   created_at: string;
   rooms: WorkRoomSummary[];
+}
+
+export type TransactionType =
+  | 'topup'
+  | 'deposit_hold'
+  | 'deposit_release'
+  | 'payment_hold'
+  | 'payment_release'
+  | 'refund'
+  | 'fee'
+  | 'withdraw';
+
+export interface WalletTransaction {
+  id: number;
+  amount: number;
+  type: TransactionType;
+  type_label: string;
+  status: 'pending' | 'succeeded' | 'failed';
+  balance_after: number;
+  related_room_id: number | null;
+  related_request_id: number | null;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface WalletOverviewResponse {
+  balance: number;
+  currency: string;
+  platform_fee_percent: number;
+  min_withdraw_amount: number;
+  fake_gateway_enabled: boolean;
+  transactions: WalletTransaction[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total_count: number;
+    has_next: boolean;
+    has_prev: boolean;
+  };
+}
+
+export type PaymentRequestKind = 'deposit' | 'final';
+export type PaymentRequestStatus =
+  | 'requested'
+  | 'funded'
+  | 'released'
+  | 'cancelled'
+  | 'refunded'
+  | 'disputed';
+
+export interface RoomPaymentRequest {
+  id: number;
+  room_id: number;
+  kind: PaymentRequestKind;
+  kind_label: string;
+  amount: number;
+  funded_amount: number;
+  requested_by_id: number;
+  status: PaymentRequestStatus;
+  status_label: string;
+  accepted_by_employer: boolean;
+  funded_at: string | null;
+  released_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface RoomDispute {
+  id: number;
+  room_id: number;
+  opened_by_id: number;
+  reason: string;
+  description: string;
+  status: 'open' | 'release_to_worker' | 'refund_to_employer' | 'split';
+  status_label: string;
+  resolution_worker_amount: number | null;
+  resolution_note: string;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface RoomWalletStatusResponse {
+  room_id: number;
+  room_status: WorkRoomStatus;
+  my_role: 'employer' | 'worker';
+  currency: string;
+  escrow_balance: number;
+  my_wallet_balance: number;
+  platform_fee_percent: number;
+  deposit_requested_amount: number | null;
+  agreed_amount: number | null;
+  worker_arrived_at: string | null;
+  arrival_confirmed_at: string | null;
+  worker_marked_done_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  has_open_dispute: boolean;
+  payment_requests: RoomPaymentRequest[];
+  disputes: RoomDispute[];
+  transactions: WalletTransaction[];
+}
+
+export interface WithdrawRequestItem {
+  id: number;
+  amount: number;
+  iban_masked: string;
+  status: 'pending' | 'approved' | 'rejected' | 'paid';
+  status_label: string;
+  admin_note: string;
+  processed_at: string | null;
+  created_at: string;
+}
+
+export interface GatewaySessionInfo {
+  authority: string;
+  amount: number;
+  gateway_name: string;
+  status: string;
+  ref_id: string;
+  redirect_room_id: number | null;
+  created_at: string;
 }

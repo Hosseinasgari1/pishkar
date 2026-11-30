@@ -5,6 +5,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { EmployerRequestDetailPage } from './pages/EmployerRequestDetailPage';
 import { ExploreJobDetailPage } from './pages/ExploreJobDetailPage';
 import { ExploreJobsPage } from './pages/ExploreJobsPage';
+import { FakeGatewayPage } from './pages/FakeGatewayPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyJobsHubPage } from './pages/MyJobsHubPage';
 import { NewRequestPage } from './pages/NewRequestPage';
@@ -14,6 +15,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { RoomChatPage } from './pages/RoomChatPage';
 import { RoomsListPage } from './pages/RoomsListPage';
 import { VerifyOtpPage } from './pages/VerifyOtpPage';
+import { WalletPage } from './pages/WalletPage';
 import { WorkerInviteDetailPage } from './pages/WorkerInviteDetailPage';
 import { WorkerPublicProfilePage } from './pages/WorkerPublicProfilePage';
 import { WorkshopDetailPage } from './pages/WorkshopDetailPage';
@@ -199,6 +201,15 @@ export function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/wallet"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <WalletPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/pay/fake" element={<FakeGatewayPage />} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
