@@ -9,14 +9,19 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from django.db.models import Prefetch, Q
 from apps.accounts.models import User
 from apps.accounts.views import build_user_payload
+from apps.jobs.models import JobInvite, JobRequest
+from apps.jobs.serializers import ExploreJobSerializer
 from apps.jobs.services.matching import match_open_requests_for_worker
+from apps.jobs.views import _worker_skill_context
 from apps.profiles.models import (
     EmployerProfile,
     PortfolioItem,
     Profile,
     SkillCategory,
+    UserFollow,
     WorkerCredential,
     WorkerProfile,
 )
@@ -31,6 +36,8 @@ from apps.profiles.serializers import (
     WorkerCredentialSerializer,
     build_profile_payload,
     build_public_worker_payload,
+    serialize_feed_showcase_item,
+    serialize_public_creator,
 )
 
 
@@ -364,5 +371,378 @@ class WorkerPublicProfileView(APIView):
         )
         return Response(
             build_public_worker_payload(worker, request=request),
+            status=status.HTTP_200_OK,
+        )
+
+
+def _user_interest_skill_ids(user) -> tuple[set[int], set[int]]:
+    """Return (expanded_skill_ids, worker_skill_ids) combining worker skills, job history, and follows."""
+    worker_skill_ids, _ = _worker_skill_context(user)
+    interest_ids = set(worker_skill_ids)
+
+    past_employer_skills = JobRequest.objects.filter(employer=user).values_list(
+        "category_id", "category__parent_id"
+    )
+    for skill_id, parent_id in past_employer_skills:
+        if skill_id:
+            interest_ids.add(skill_id)
+        if parent_id:
+            interest_ids.add(parent_id)
+
+    followed_skill_ids = WorkerProfile.objects.filter(
+        user_id__in=UserFollow.objects.filter(follower=user).values_list("following_id", flat=True)
+    ).values_list("skills__id", flat=True)
+    for skill_id in followed_skill_ids:
+        if skill_id:
+            interest_ids.add(skill_id)
+
+    return interest_ids, worker_skill_ids
+
+
+def _serialize_explore_jobs(jobs: list[JobRequest], user, worker_skill_ids: set[int], request) -> list[dict]:
+    if not jobs:
+        return []
+    invites_map = {
+        inv.request_id: inv
+        for inv in JobInvite.objects.filter(worker=user, request__in=jobs)
+    }
+    return list(
+        ExploreJobSerializer(
+            jobs,
+            many=True,
+            context={
+                "request": request,
+                "worker_skill_ids": worker_skill_ids,
+                "invites_by_request": invites_map,
+            },
+        ).data
+    )
+
+
+class WorkerFollowView(APIView):
+    """Follow or unfollow another platform member."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        if request.user.id == pk:
+            return Response(
+                {"detail": "امکان دنبال کردن خودتان وجود ندارد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target = get_object_or_404(
+            User, pk=pk, is_active=True, is_phone_verified=True
+        )
+        UserFollow.objects.get_or_create(follower=request.user, following=target)
+        return Response(
+            {
+                "is_following": True,
+                "followers_count": UserFollow.objects.filter(following=target).count(),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, pk: int):
+        target = get_object_or_404(
+            User, pk=pk, is_active=True, is_phone_verified=True
+        )
+        UserFollow.objects.filter(follower=request.user, following=target).delete()
+        return Response(
+            {
+                "is_following": False,
+                "followers_count": UserFollow.objects.filter(following=target).count(),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class HomeFeedView(APIView):
+    """Instagram-style home feed: stories, followed posts, related products & micro-tasks."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        following_ids = set(
+            UserFollow.objects.filter(follower=request.user).values_list(
+                "following_id", flat=True
+            )
+        )
+        interest_ids, worker_skill_ids = _user_interest_skill_ids(request.user)
+
+        followed_creators_qs = (
+            User.objects.filter(
+                id__in=following_ids,
+                is_active=True,
+                is_phone_verified=True,
+            )
+            .select_related("profile", "worker_profile")
+            .prefetch_related("worker_profile__skills__parent")
+            .order_by("-id")[:24]
+        )
+        stories = [
+            serialize_public_creator(
+                creator, following_ids=following_ids, request=request
+            )
+            for creator in followed_creators_qs
+        ]
+
+        suggested_qs = (
+            User.objects.filter(is_active=True, is_phone_verified=True)
+            .exclude(id=request.user.id)
+            .exclude(id__in=following_ids)
+            .filter(
+                Q(worker_profile__isnull=False)
+                | Q(portfolio_items__isnull=False)
+                | Q(profile__is_completed=True)
+            )
+            .select_related("profile", "worker_profile")
+            .prefetch_related("worker_profile__skills__parent")
+            .distinct()
+            .order_by("-id")[:12]
+        )
+        suggested_creators = [
+            serialize_public_creator(
+                creator, following_ids=following_ids, request=request
+            )
+            for creator in suggested_qs
+        ]
+
+        followed_posts_qs = (
+            PortfolioItem.objects.filter(
+                user_id__in=following_ids,
+                kind=PortfolioItem.Kind.PORTFOLIO,
+                user__is_active=True,
+                user__is_phone_verified=True,
+            )
+            .select_related("user__profile", "user__worker_profile")
+            .prefetch_related("user__worker_profile__skills__parent")
+            .order_by("-created_at", "-id")[:24]
+        )
+        posts = [
+            serialize_feed_showcase_item(
+                item, following_ids=following_ids, request=request
+            )
+            for item in followed_posts_qs
+        ]
+
+        discover_posts: list[dict] = []
+        if len(posts) < 6:
+            discover_qs = (
+                PortfolioItem.objects.filter(
+                    kind=PortfolioItem.Kind.PORTFOLIO,
+                    user__is_active=True,
+                    user__is_phone_verified=True,
+                )
+                .exclude(user=request.user)
+                .exclude(user_id__in=following_ids)
+                .select_related("user__profile", "user__worker_profile")
+                .prefetch_related("user__worker_profile__skills__parent")
+                .order_by("-created_at", "-id")[:12]
+            )
+            discover_posts = [
+                serialize_feed_showcase_item(
+                    item, following_ids=following_ids, request=request
+                )
+                for item in discover_qs
+            ]
+
+        products_qs = list(
+            PortfolioItem.objects.filter(
+                kind=PortfolioItem.Kind.PRODUCT,
+                user__is_active=True,
+                user__is_phone_verified=True,
+            )
+            .exclude(user=request.user)
+            .select_related("user__profile", "user__worker_profile")
+            .prefetch_related("user__worker_profile__skills__parent")
+            .order_by("-created_at", "-id")[:48]
+        )
+        products_qs.sort(
+            key=lambda p: (
+                1
+                if (
+                    p.user_id in following_ids
+                    or (
+                        hasattr(p.user, "worker_profile")
+                        and any(
+                            s.id in interest_ids
+                            for s in p.user.worker_profile.skills.all()
+                        )
+                    )
+                )
+                else 0,
+                p.created_at.timestamp(),
+            ),
+            reverse=True,
+        )
+        related_products = [
+            serialize_feed_showcase_item(
+                item, following_ids=following_ids, request=request
+            )
+            for item in products_qs[:16]
+        ]
+
+        open_jobs_qs = list(
+            JobRequest.objects.filter(status=JobRequest.Status.SEARCHING)
+            .exclude(employer=request.user)
+            .select_related("category", "category__parent")
+            .prefetch_related("media")
+            .order_by("-created_at", "-id")[:48]
+        )
+        open_jobs_qs.sort(
+            key=lambda j: (
+                1
+                if (j.category_id in interest_ids or j.category.parent_id in interest_ids)
+                else 0,
+                j.created_at.timestamp(),
+            ),
+            reverse=True,
+        )
+        related_jobs = _serialize_explore_jobs(
+            open_jobs_qs[:16], request.user, worker_skill_ids, request
+        )
+
+        return Response(
+            {
+                "stories": stories,
+                "suggested_creators": suggested_creators,
+                "posts": posts,
+                "discover_posts": discover_posts,
+                "related_products": related_products,
+                "related_jobs": related_jobs,
+                "following_count": len(following_ids),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class UnifiedExploreView(APIView):
+    """Unified Instagram-style Explorer endpoint for portfolio items, products, jobs & creators."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        q = (request.query_params.get("q") or "").strip()
+        tab = (request.query_params.get("tab") or "all").strip().lower()
+        limit = 24 if tab == "all" else 36
+
+        following_ids = set(
+            UserFollow.objects.filter(follower=request.user).values_list(
+                "following_id", flat=True
+            )
+        )
+        _, worker_skill_ids = _worker_skill_context(request.user)
+
+        portfolio_items: list[dict] = []
+        products: list[dict] = []
+        jobs: list[dict] = []
+        creators: list[dict] = []
+
+        if tab in {"all", "portfolio"}:
+            qs = (
+                PortfolioItem.objects.filter(
+                    kind=PortfolioItem.Kind.PORTFOLIO,
+                    user__is_active=True,
+                    user__is_phone_verified=True,
+                )
+                .select_related("user__profile", "user__worker_profile")
+                .prefetch_related("user__worker_profile__skills__parent")
+                .order_by("-created_at", "-id")
+            )
+            if q:
+                qs = qs.filter(
+                    Q(title__icontains=q)
+                    | Q(user__profile__full_name__icontains=q)
+                    | Q(user__profile__headline__icontains=q)
+                    | Q(user__worker_profile__skills__name__icontains=q)
+                ).distinct()
+            portfolio_items = [
+                serialize_feed_showcase_item(
+                    item, following_ids=following_ids, request=request
+                )
+                for item in qs[:limit]
+            ]
+
+        if tab in {"all", "products"}:
+            qs = (
+                PortfolioItem.objects.filter(
+                    kind=PortfolioItem.Kind.PRODUCT,
+                    user__is_active=True,
+                    user__is_phone_verified=True,
+                )
+                .select_related("user__profile", "user__worker_profile")
+                .prefetch_related("user__worker_profile__skills__parent")
+                .order_by("-created_at", "-id")
+            )
+            if q:
+                qs = qs.filter(
+                    Q(title__icontains=q)
+                    | Q(user__profile__full_name__icontains=q)
+                    | Q(user__profile__headline__icontains=q)
+                    | Q(user__worker_profile__skills__name__icontains=q)
+                ).distinct()
+            products = [
+                serialize_feed_showcase_item(
+                    item, following_ids=following_ids, request=request
+                )
+                for item in qs[:limit]
+            ]
+
+        if tab in {"all", "jobs"}:
+            qs = (
+                JobRequest.objects.filter(status=JobRequest.Status.SEARCHING)
+                .exclude(employer=request.user)
+                .select_related("category", "category__parent")
+                .prefetch_related("media")
+                .order_by("-created_at", "-id")
+            )
+            if q:
+                qs = qs.filter(
+                    Q(description__icontains=q)
+                    | Q(category__name__icontains=q)
+                    | Q(category__parent__name__icontains=q)
+                    | Q(address__icontains=q)
+                ).distinct()
+            jobs = _serialize_explore_jobs(
+                list(qs[:limit]), request.user, worker_skill_ids, request
+            )
+
+        if tab in {"all", "creators"}:
+            qs = (
+                User.objects.filter(is_active=True, is_phone_verified=True)
+                .exclude(id=request.user.id)
+                .filter(
+                    Q(worker_profile__isnull=False)
+                    | Q(portfolio_items__isnull=False)
+                    | Q(profile__is_completed=True)
+                )
+                .select_related("profile", "worker_profile")
+                .prefetch_related("worker_profile__skills__parent")
+                .distinct()
+                .order_by("-id")
+            )
+            if q:
+                qs = qs.filter(
+                    Q(profile__full_name__icontains=q)
+                    | Q(profile__headline__icontains=q)
+                    | Q(profile__bio__icontains=q)
+                    | Q(worker_profile__skills__name__icontains=q)
+                ).distinct()
+            creators = [
+                serialize_public_creator(
+                    creator, following_ids=following_ids, request=request
+                )
+                for creator in qs[:limit]
+            ]
+
+        return Response(
+            {
+                "query": q,
+                "tab": tab,
+                "portfolio_items": portfolio_items,
+                "products": products,
+                "jobs": jobs,
+                "creators": creators,
+            },
             status=status.HTTP_200_OK,
         )

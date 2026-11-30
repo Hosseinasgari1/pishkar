@@ -27,6 +27,8 @@ import {
   Sparkles,
   Trash2,
   User as UserIcon,
+  UserCheck,
+  UserPlus,
   Wrench,
   X,
 } from 'lucide-react';
@@ -59,6 +61,10 @@ export interface WorkerShowcaseProps {
   portfolioItems: PortfolioItem[];
   credentials: WorkerCredential[];
   stats?: ProfileStats;
+  followersCount?: number;
+  isFollowing?: boolean;
+  followBusy?: boolean;
+  onToggleFollow?: () => void;
   loadError?: string | null;
   publicContextBanner?: React.ReactNode;
   onBack: () => void;
@@ -137,6 +143,10 @@ export function WorkerShowcase({
   portfolioItems,
   credentials,
   stats,
+  followersCount,
+  isFollowing,
+  followBusy,
+  onToggleFollow,
   loadError,
   publicContextBanner,
   onBack,
@@ -444,10 +454,23 @@ export function WorkerShowcase({
                 )}
               </>
             ) : (
-              <button type="button" className="profile-edit-pill-btn" onClick={onBack}>
-                <ChevronRight size={14} />
-                <span>بازگشت به درخواست</span>
-              </button>
+              <>
+                {onToggleFollow && (
+                  <button
+                    type="button"
+                    className={isFollowing ? 'showcase-ghost-pill-btn' : 'profile-edit-pill-btn'}
+                    onClick={onToggleFollow}
+                    disabled={followBusy}
+                  >
+                    {isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
+                    <span>{followBusy ? '...' : isFollowing ? 'دنبال شده' : 'دنبال کردن'}</span>
+                  </button>
+                )}
+                <button type="button" className="showcase-ghost-pill-btn" onClick={onBack}>
+                  <ChevronRight size={14} />
+                  <span>بازگشت</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -531,6 +554,12 @@ export function WorkerShowcase({
             </strong>
             <span>{completedJobsCount > 0 ? 'همکاری موفق' : 'بازدید ویترین'}</span>
           </div>
+          {typeof followersCount === 'number' && (
+            <div className="showcase-stat-box">
+              <strong>{followersCount.toLocaleString('fa-IR')}</strong>
+              <span>دنبال‌کننده</span>
+            </div>
+          )}
         </div>
 
         {/* Bio Block */}

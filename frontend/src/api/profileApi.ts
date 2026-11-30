@@ -1,11 +1,14 @@
 import { apiClient } from './client';
 import {
+  ExploreTab,
+  HomeFeedResponse,
   PortfolioItem,
   PortfolioItemCreateInput,
   ProfilePayload,
   ProfileUpdateInput,
   PublicWorkerProfile,
   SkillCategoryTree,
+  UnifiedExploreResponse,
   User,
   UserRole,
   WorkerCredential,
@@ -126,6 +129,35 @@ export const profileApi = {
 
   async getPublicWorkerProfile(workerId: number): Promise<PublicWorkerProfile> {
     const { data } = await apiClient.get<PublicWorkerProfile>(`/profiles/workers/${workerId}/`);
+    return data;
+  },
+
+  async toggleFollowWorker(
+    workerId: number,
+    shouldFollow: boolean
+  ): Promise<{ is_following: boolean; followers_count: number }> {
+    const { data } = shouldFollow
+      ? await apiClient.post<{ is_following: boolean; followers_count: number }>(
+          `/profiles/workers/${workerId}/follow/`
+        )
+      : await apiClient.delete<{ is_following: boolean; followers_count: number }>(
+          `/profiles/workers/${workerId}/follow/`
+        );
+    return data;
+  },
+
+  async getHomeFeed(): Promise<HomeFeedResponse> {
+    const { data } = await apiClient.get<HomeFeedResponse>('/feed/');
+    return data;
+  },
+
+  async getUnifiedExplore(
+    query = '',
+    tab: ExploreTab = 'all'
+  ): Promise<UnifiedExploreResponse> {
+    const { data } = await apiClient.get<UnifiedExploreResponse>('/explore/', {
+      params: { q: query, tab },
+    });
     return data;
   },
 

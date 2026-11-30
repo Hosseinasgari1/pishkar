@@ -5,6 +5,7 @@ from apps.profiles.models import (
     PortfolioItem,
     Profile,
     SkillCategory,
+    UserFollow,
     WorkerCredential,
     WorkerProfile,
 )
@@ -49,3 +50,9 @@ class WorkerCredentialAdmin(admin.ModelAdmin):
     list_display = ("id", "user", "kind", "title", "organization", "period", "created_at")
     list_filter = ("kind",)
     search_fields = ("user__username", "title", "organization")
+
+
+@admin.register(UserFollow)
+class UserFollowAdmin(admin.ModelAdmin):
+    list_display = ("id", "follower", "following", "created_at")
+    search_fields = ("follower__username", "following__username")

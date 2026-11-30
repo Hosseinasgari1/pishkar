@@ -10,7 +10,15 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
-from apps.profiles.models import EmployerProfile, SkillCategory, WorkerProfile
+from apps.jobs.models import JobRequest
+from apps.profiles.models import (
+    EmployerProfile,
+    PortfolioItem,
+    Profile,
+    SkillCategory,
+    UserFollow,
+    WorkerProfile,
+)
 
 
 class MeAndProfileTests(APITestCase):
@@ -379,3 +387,182 @@ class MeAndProfileTests(APITestCase):
                     reverse("me-credential-delete", args=[exp_id])
                 )
                 self.assertEqual(own_del.status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_follow_home_feed_and_unified_explore_endpoints(self):
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                skill = SkillCategory.objects.filter(parent__isnull=False).first()
+                other_skill = (
+                    SkillCategory.objects.filter(parent__isnull=False)
+                    .exclude(id=skill.id)
+                    .first()
+                )
+
+                # Current viewer (employer + worker with skill interest)
+                viewer = User.objects.create_user(
+                    username="feed_viewer",
+                    phone="09120001111",
+                    password="StrongPassword!123",
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                Profile.objects.update_or_create(
+                    user=viewer,
+                    defaults={
+                        "full_name": "بیننده تست",
+                        "role": "dual",
+                        "headline": "برقکار",
+                        "is_completed": True,
+                    },
+                )
+                viewer_wp, _ = WorkerProfile.objects.get_or_create(user=viewer)
+                viewer_wp.skills.add(skill)
+
+                # Creator 1 (followed) with portfolio & product matching skill
+                creator = User.objects.create_user(
+                    username="creator_one",
+                    phone="09120002222",
+                    password="StrongPassword!123",
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                Profile.objects.update_or_create(
+                    user=creator,
+                    defaults={
+                        "full_name": "استاد کریمی",
+                        "role": "worker",
+                        "headline": "متخصص تابلو برق",
+                        "bio": "سابقه ۱۰ ساله",
+                        "is_completed": True,
+                    },
+                )
+                creator_wp, _ = WorkerProfile.objects.get_or_create(user=creator)
+                creator_wp.skills.add(skill)
+
+                def _make_png(name: str, color: str) -> SimpleUploadedFile:
+                    buf = BytesIO()
+                    Image.new("RGB", (120, 120), color=color).save(buf, format="PNG")
+                    return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+                img1 = _make_png("port1.png", "blue")
+                img2 = _make_png("prod1.png", "orange")
+                portfolio_item = PortfolioItem.objects.create(
+                    user=creator,
+                    kind=PortfolioItem.Kind.PORTFOLIO,
+                    title="نصب تابلو برق صنعتی",
+                    image=img1,
+                )
+                product_item = PortfolioItem.objects.create(
+                    user=creator,
+                    kind=PortfolioItem.Kind.PRODUCT,
+                    title="جعبه فیوز مینیاتوری",
+                    price=1500000,
+                    image=img2,
+                )
+
+                # Creator 2 (unfollowed) + open job request matching viewer skill
+                employer2 = User.objects.create_user(
+                    username="emp_two",
+                    phone="09120003333",
+                    password="StrongPassword!123",
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                Profile.objects.update_or_create(
+                    user=employer2,
+                    defaults={"full_name": "سارا تهرانی", "role": "employer", "is_completed": True},
+                )
+                job_rel = JobRequest.objects.create(
+                    employer=employer2,
+                    category=skill,
+                    description="نیاز به تعمیر فوری کلید مینیاتوری",
+                    address="تهران، سعادت‌آباد",
+                    lat=35.78,
+                    lng=51.37,
+                    work_mode=JobRequest.WorkMode.WORKER_COMES,
+                    workers_needed=1,
+                    status=JobRequest.Status.SEARCHING,
+                )
+                JobRequest.objects.create(
+                    employer=employer2,
+                    category=other_skill,
+                    description="نیاز به نظافت راه‌پله",
+                    address="تهران، ونک",
+                    lat=35.75,
+                    lng=51.41,
+                    work_mode=JobRequest.WorkMode.WORKER_COMES,
+                    workers_needed=1,
+                    status=JobRequest.Status.SEARCHING,
+                )
+
+                self._authenticate(viewer)
+
+                # Self-follow rejected
+                self_follow = self.client.post(
+                    reverse("worker-follow", args=[viewer.id])
+                )
+                self.assertEqual(self_follow.status_code, status.HTTP_400_BAD_REQUEST)
+
+                # Follow creator
+                follow_res = self.client.post(
+                    reverse("worker-follow", args=[creator.id])
+                )
+                self.assertEqual(follow_res.status_code, status.HTTP_200_OK)
+                self.assertTrue(follow_res.data["is_following"])
+                self.assertEqual(follow_res.data["followers_count"], 1)
+                self.assertTrue(
+                    UserFollow.objects.filter(follower=viewer, following=creator).exists()
+                )
+
+                # Public profile reflects is_following + followers_count
+                pub_res = self.client.get(
+                    reverse("worker-public-profile", args=[creator.id])
+                )
+                self.assertEqual(pub_res.status_code, status.HTTP_200_OK)
+                self.assertTrue(pub_res.data["is_following"])
+                self.assertEqual(pub_res.data["followers_count"], 1)
+
+                # Home Feed returns stories, followed posts, related products, related jobs
+                feed_res = self.client.get(reverse("home-feed"))
+                self.assertEqual(feed_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(len(feed_res.data["stories"]), 1)
+                self.assertEqual(feed_res.data["stories"][0]["id"], creator.id)
+                self.assertEqual(len(feed_res.data["posts"]), 1)
+                self.assertEqual(feed_res.data["posts"][0]["id"], portfolio_item.id)
+                self.assertEqual(len(feed_res.data["related_products"]), 1)
+                self.assertEqual(feed_res.data["related_products"][0]["id"], product_item.id)
+                self.assertGreaterEqual(len(feed_res.data["related_jobs"]), 1)
+                # Matching skill job should rank first
+                self.assertEqual(feed_res.data["related_jobs"][0]["id"], job_rel.id)
+
+                # Privacy: no phone / username / national_code anywhere
+                story_creator = feed_res.data["stories"][0]
+                post_creator = feed_res.data["posts"][0]["author"]
+                for obj in (story_creator, post_creator):
+                    self.assertNotIn("phone", obj)
+                    self.assertNotIn("username", obj)
+                    self.assertNotIn("national_code", obj)
+
+                # Explore search + tab filtering
+                exp_all = self.client.get(reverse("unified-explore"))
+                self.assertEqual(exp_all.status_code, status.HTTP_200_OK)
+                self.assertEqual(len(exp_all.data["portfolio_items"]), 1)
+                self.assertEqual(len(exp_all.data["products"]), 1)
+                self.assertEqual(len(exp_all.data["jobs"]), 2)
+                self.assertGreaterEqual(len(exp_all.data["creators"]), 1)
+
+                exp_q = self.client.get(
+                    reverse("unified-explore"), {"q": "مینیاتوری", "tab": "all"}
+                )
+                self.assertEqual(exp_q.status_code, status.HTTP_200_OK)
+                self.assertEqual(len(exp_q.data["portfolio_items"]), 0)
+                self.assertEqual(len(exp_q.data["products"]), 1)
+                self.assertEqual(len(exp_q.data["jobs"]), 1)
+
+                # Unfollow creator
+                unfollow_res = self.client.delete(
+                    reverse("worker-follow", args=[creator.id])
+                )
+                self.assertEqual(unfollow_res.status_code, status.HTTP_200_OK)
+                self.assertFalse(unfollow_res.data["is_following"])
+                self.assertEqual(unfollow_res.data["followers_count"], 0)

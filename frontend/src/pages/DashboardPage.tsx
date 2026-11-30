@@ -1,246 +1,325 @@
-import { useEffect, useState } from 'react';
-import { Briefcase, MessageSquare, PlusCircle, Search, Sparkles, Wallet, Wrench } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BadgeCheck,
+  Briefcase,
+  Compass,
+  Flame,
+  MapPin,
+  ShoppingBag,
+  Sparkles,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { chatApi } from '../api/chatApi';
-import { jobsApi } from '../api/jobsApi';
+import { extractApiErrorMessage } from '../api/client';
 import { profileApi } from '../api/profileApi';
-import { EmployerJobRequest, ProfilePayload, WorkerInboxResponse } from '../api/types';
-import { useAuth } from '../auth/AuthContext';
+import {
+  ExploreJobItem,
+  FeedShowcaseItem,
+  HomeFeedResponse,
+  PublicCreatorSummary,
+} from '../api/types';
 import { AppShell } from '../components/AppShell';
-import { REQUEST_STATUS_META } from '../components/jobLabels';
+
+function formatToman(amount: number | null): string {
+  if (typeof amount !== 'number') return 'توافقی';
+  return `${amount.toLocaleString('fa-IR')} تومان`;
+}
+
+function formatPostDate(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' });
+}
 
 export function DashboardPage() {
-  const { user } = useAuth();
+  const [feed, setFeed] = useState<HomeFeedResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [followBusyIds, setFollowBusyIds] = useState<Record<number, boolean>>({});
 
-  const [profile, setProfile] = useState<ProfilePayload | null>(null);
-  const [requests, setRequests] = useState<EmployerJobRequest[]>([]);
-  const [inbox, setInbox] = useState<WorkerInboxResponse | null>(null);
-  const [openJobsCount, setOpenJobsCount] = useState(0);
-  const [unreadChatCount, setUnreadChatCount] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    profileApi
-      .getProfile()
-      .then((data) => {
-        if (active) setProfile(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    async function fetchSummary() {
-      try {
-        const [reqs, invs, explore, unread] = await Promise.all([
-          jobsApi.listRequests(),
-          jobsApi.getInvites(),
-          jobsApi.exploreJobs(),
-          chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
-        ]);
-        if (!active) return;
-        setRequests(reqs);
-        setInbox(invs);
-        setOpenJobsCount(explore.results.length);
-        setUnreadChatCount(unread.unread_count);
-      } catch {
-        // Ignore transient polling failures
-      }
+  const loadFeed = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await profileApi.getHomeFeed();
+      setFeed(data);
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'بارگذاری فید خانه ناموفق بود.'));
+    } finally {
+      setLoading(false);
     }
-
-    void fetchSummary();
-    const timer = window.setInterval(() => {
-      void fetchSummary();
-    }, 5000);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
   }, []);
 
-  const searchingCount = requests.filter((r) => r.status === 'searching').length;
-  const waitingSelectionCount = requests
-    .filter((r) => r.status === 'searching')
-    .reduce((sum, r) => sum + r.accepted_count, 0);
+  useEffect(() => {
+    void loadFeed();
+  }, [loadFeed]);
 
-  const workerPendingCount = inbox?.pending_count ?? 0;
+  const handleToggleFollow = async (creator: PublicCreatorSummary) => {
+    if (followBusyIds[creator.id]) return;
+    try {
+      setFollowBusyIds((prev) => ({ ...prev, [creator.id]: true }));
+      const res = await profileApi.toggleFollowWorker(creator.id, !creator.is_following);
+      // Reload feed when following changes so stories & posts update immediately
+      if (res.is_following) {
+        await loadFeed();
+      } else {
+        setFeed((prev) =>
+          prev
+            ? {
+                ...prev,
+                stories: prev.stories.filter((s) => s.id !== creator.id),
+                posts: prev.posts.filter((p) => p.author.id !== creator.id),
+              }
+            : prev
+        );
+      }
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'تغییر وضعیت دنبال‌کردن ناموفق بود.'));
+    } finally {
+      setFollowBusyIds((prev) => ({ ...prev, [creator.id]: false }));
+    }
+  };
+
+  const stories = feed?.stories ?? [];
+  const suggestedCreators = feed?.suggested_creators ?? [];
+  const primaryPosts = feed?.posts ?? [];
+  const discoverPosts = feed?.discover_posts ?? [];
+  const activePosts = primaryPosts.length > 0 ? primaryPosts : discoverPosts;
+  const isShowingDiscover = primaryPosts.length === 0 && discoverPosts.length > 0;
+  const relatedProducts = feed?.related_products ?? [];
+  const relatedJobs = feed?.related_jobs ?? [];
+
+  const renderProductsCarousel = () =>
+    relatedProducts.length > 0 ? (
+      <section className="feed-carousel-section" aria-label="محصولات مرتبط">
+        <div className="feed-carousel-head">
+          <h2>
+            <ShoppingBag size={16} />
+            <span>محصولات فروشگاهی مرتبط با سوابق شما</span>
+          </h2>
+          <Link to="/explore" className="feed-carousel-link">
+            همه محصولات
+          </Link>
+        </div>
+        <div className="feed-hscroll">
+          {relatedProducts.map((product) => (
+            <Link
+              key={`hprod-${product.id}`}
+              to={`/workers/${product.author.id}`}
+              className="feed-hprod-card"
+            >
+              <div className="feed-hprod-thumb">
+                <img src={product.image} alt={product.title} loading="lazy" />
+              </div>
+              <div className="feed-hprod-body">
+                <strong>{product.title}</strong>
+                <span className="feed-hprod-price">{formatToman(product.price)}</span>
+                <small>{product.author.full_name}</small>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+    ) : null;
+
+  const renderJobsCarousel = () =>
+    relatedJobs.length > 0 ? (
+      <section className="feed-carousel-section" aria-label="میکروتسک‌های مرتبط">
+        <div className="feed-carousel-head">
+          <h2>
+            <Briefcase size={16} />
+            <span>میکروتسک‌های مرتبط با تخصص و سابقه شما</span>
+          </h2>
+          <Link to="/jobs/search" className="feed-carousel-link">
+            مشاهده همه
+          </Link>
+        </div>
+        <div className="feed-hscroll">
+          {relatedJobs.map((job: ExploreJobItem) => (
+            <Link
+              key={`hjob-${job.id}`}
+              to={`/jobs/explore/${job.id}`}
+              className="feed-hjob-card"
+            >
+              <div className="explore-job-badges">
+                <span className="feed-skill-pill">{job.category.name}</span>
+                {job.is_skill_match && <span className="feed-match-pill">پیشنهادی</span>}
+                {job.is_urgent && (
+                  <span className="feed-urgent-pill">
+                    <Flame size={11} /> فوری
+                  </span>
+                )}
+              </div>
+              <p className="feed-hjob-desc">{job.description}</p>
+              <div className="feed-hjob-meta">
+                <span>
+                  <MapPin size={12} /> {job.address || 'سراسر شهر'}
+                </span>
+                <strong>مشاهده و پذیرش</strong>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+    ) : null;
+
+  const renderPostCard = (post: FeedShowcaseItem) => (
+    <article key={`post-${post.id}`} className="feed-post-card">
+      <header className="feed-post-header">
+        <Link to={`/workers/${post.author.id}`} className="feed-post-author">
+          <div className="feed-post-avatar">
+            {post.author.avatar ? (
+              <img src={post.author.avatar} alt={post.author.full_name} />
+            ) : (
+              <span>{post.author.full_name.slice(0, 1)}</span>
+            )}
+          </div>
+          <div>
+            <div className="feed-post-author-row">
+              <strong>{post.author.full_name}</strong>
+              {post.author.is_verified && (
+                <BadgeCheck size={14} className="verified-icon-inline" />
+              )}
+            </div>
+            <span>{post.author.headline}</span>
+          </div>
+        </Link>
+
+        {!post.author.is_following ? (
+          <button
+            type="button"
+            className="feed-follow-btn"
+            onClick={() => void handleToggleFollow(post.author)}
+            disabled={Boolean(followBusyIds[post.author.id])}
+          >
+            <UserPlus size={14} />
+            <span>دنبال کردن</span>
+          </button>
+        ) : (
+          <Link to={`/workers/${post.author.id}`} className="feed-profile-chip">
+            پروفایل
+          </Link>
+        )}
+      </header>
+
+      <Link to={`/workers/${post.author.id}`} className="feed-post-media">
+        <img src={post.image} alt={post.title} loading="lazy" />
+      </Link>
+
+      <div className="feed-post-footer">
+        <p className="feed-post-caption">
+          <strong>{post.author.full_name}</strong> {post.title}
+        </p>
+        <div className="feed-post-meta-row">
+          {post.author.skills.slice(0, 2).map((s) => (
+            <span key={s.id} className="feed-post-tag">
+              #{s.name}
+            </span>
+          ))}
+          <span className="feed-post-date">{formatPostDate(post.created_at)}</span>
+        </div>
+      </div>
+    </article>
+  );
 
   return (
-    <AppShell
-      title={profile?.full_name ? `سلام، ${profile.full_name}` : 'خانه پیشکار'}
-      subtitle="با یک حساب هم درخواست کار ثبت کنید و هم پروژه‌های فعال را انجام دهید"
-    >
-      <div className="hero-card">
-        <div className="hero-top">
-          <div>
-            <span className="hero-eyebrow">پلتفرم یکپارچه پیشکار</span>
-            <h2 className="hero-heading">چه کاری امروز انجام می‌دهید؟</h2>
-          </div>
-          {profile?.city && <span className="hero-pill">{profile.city}</span>}
-        </div>
+    <AppShell hidePageHeader>
+      <div className="feed-shell">
+        {error && <div className="alert-error">{error}</div>}
 
-        <div className="hero-actions-grid">
-          <Link to="/requests/new" className="hero-action-tile">
-            <span className="hero-action-icon">
-              <PlusCircle size={22} />
-            </span>
-            <div>
-              <strong>ثبت درخواست کار</strong>
-              <span>یافتن نیروی متخصص برای پروژه</span>
-            </div>
-          </Link>
-
-          <Link to="/jobs/search" className="hero-action-tile">
-            <span className="hero-action-icon">
-              <Search size={22} />
-            </span>
-            <div>
-              <strong>جستجوی کار ({openJobsCount})</strong>
-              <span>مشاهده آگهی‌ها و اعلام آمادگی</span>
-            </div>
-          </Link>
-        </div>
-      </div>
-
-      {!user?.worker_profile_completed && (
-        <div className="callout-banner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <span className="callout-icon">
-              <Wrench size={20} />
-            </span>
-            <div>
-              <strong>می‌خواهید به‌عنوان نیروی کار هم فعالیت کنید؟</strong>
-              <div className="field-hint">
-                مهارت‌ها و نحوه همکاری خود را در پروفایل ثبت کنید تا کارهای مرتبط به شما نمایش داده شوند.
-              </div>
-            </div>
-          </div>
-          <Link to="/profile?tab=worker" className="btn-primary btn-sm">
-            ثبت مهارت‌ها
-          </Link>
-        </div>
-      )}
-
-      <div className="stats-grid">
-        <div className="stat-card">
-          <span className="stat-value">{searchingCount}</span>
-          <span className="stat-label">درخواست‌های فعال من</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-value">{waitingSelectionCount}</span>
-          <span className="stat-label">نامزد آماده انتخاب</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-value">{workerPendingCount}</span>
-          <span className="stat-label">دعوت مستقیم جدید</span>
-        </div>
-      </div>
-
-      <Link to="/rooms" className="callout-banner" style={{ textDecoration: 'none' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <span className="callout-icon">
-            <MessageSquare size={20} />
-          </span>
-          <div>
-            <strong>پیام‌ها و اتاق‌های کار</strong>
-            <div className="field-hint">
-              گفتگوی مستقیم، ارسال تصویر و فایل با نیروهای انتخاب‌شده و کارفرمایان
-            </div>
-          </div>
-        </div>
-        <span className="btn-secondary btn-sm">
-          {unreadChatCount > 0 ? `${unreadChatCount} پیام جدید` : 'ورود به پیام‌ها'}
-        </span>
-      </Link>
-
-      <Link to="/wallet" className="callout-banner" style={{ textDecoration: 'none' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <span className="callout-icon">
-            <Wallet size={20} />
-          </span>
-          <div>
-            <strong>کیف پول و پرداخت امانی</strong>
-            <div className="field-hint">
-              شارژ کیف پول، مشاهده تراکنش‌های دفتر کل و ثبت درخواست برداشت
-            </div>
-          </div>
-        </div>
-        <span className="btn-secondary btn-sm">مشاهده کیف پول</span>
-      </Link>
-
-      {inbox && inbox.pending.length > 0 && (
-        <div className="panel-card panel-card--highlight">
-          <div className="item-card-header">
-            <h2 className="section-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Sparkles size={17} color="var(--primary)" />
-              <span>دعوت‌های کاری جدید برای شما</span>
-            </h2>
-            <Link to="/jobs/search" style={{ fontSize: '0.84rem' }}>
-              مشاهده همه
-            </Link>
-          </div>
-          <div className="list-stack" style={{ marginTop: '0.65rem' }}>
-            {inbox.pending.slice(0, 2).map((inv) => (
-              <Link key={inv.id} to={`/jobs/${inv.id}`} className="item-card">
-                <div className="item-card-header">
-                  <strong>{inv.job.category.name}</strong>
-                  <span className="pill pill-warning">دعوت مستقیم</span>
+        {/* Instagram-style Stories Strip for Followed Users */}
+        <section className="feed-stories-strip" aria-label="استوری دنبال‌شدگان">
+          {stories.map((creator) => (
+            <Link
+              key={`story-${creator.id}`}
+              to={`/workers/${creator.id}`}
+              className="feed-story-item"
+            >
+              <div className="feed-story-ring">
+                <div className="feed-story-avatar">
+                  {creator.avatar ? (
+                    <img src={creator.avatar} alt={creator.full_name} />
+                  ) : (
+                    <span>{creator.full_name.slice(0, 1)}</span>
+                  )}
                 </div>
-                <p className="item-card-desc">
-                  {inv.job.description.length > 90
-                    ? `${inv.job.description.slice(0, 90)}...`
-                    : inv.job.description}
-                </p>
+              </div>
+              <span className="feed-story-name">{creator.full_name}</span>
+            </Link>
+          ))}
+
+          {suggestedCreators.slice(0, Math.max(0, 8 - stories.length)).map((creator) => (
+            <div key={`sug-story-${creator.id}`} className="feed-story-item is-suggested">
+              <Link to={`/workers/${creator.id}`} className="feed-story-ring is-subtle">
+                <div className="feed-story-avatar">
+                  {creator.avatar ? (
+                    <img src={creator.avatar} alt={creator.full_name} />
+                  ) : (
+                    <span>{creator.full_name.slice(0, 1)}</span>
+                  )}
+                </div>
               </Link>
-            ))}
+              <button
+                type="button"
+                className="feed-story-follow-pill"
+                onClick={() => void handleToggleFollow(creator)}
+                disabled={Boolean(followBusyIds[creator.id])}
+                title={`دنبال کردن ${creator.full_name}`}
+              >
+                {creator.is_following ? <UserCheck size={10} /> : <UserPlus size={10} />}
+                <span>{creator.full_name.split(' ')[0]}</span>
+              </button>
+            </div>
+          ))}
+
+          {stories.length === 0 && suggestedCreators.length === 0 && !loading && (
+            <Link to="/explore" className="feed-story-explore-cta">
+              <Compass size={18} />
+              <span>کشف متخصصین در اکسپلور</span>
+            </Link>
+          )}
+        </section>
+
+        {loading && !feed ? (
+          <div className="feed-loading-box">
+            <div className="spinner" aria-hidden="true" />
+            <p>در حال بارگذاری فید شما...</p>
           </div>
-        </div>
-      )}
-
-      <div className="panel-card">
-        <div className="item-card-header">
-          <h2 className="section-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Briefcase size={17} color="var(--primary)" />
-            <span>آخرین درخواست‌های ثبت‌شده من</span>
-          </h2>
-          <Link to="/my-jobs" style={{ fontSize: '0.84rem' }}>
-            مدیریت کارها
-          </Link>
-        </div>
-
-        {requests.length === 0 ? (
-          <p className="field-hint" style={{ marginBottom: 0, marginTop: '0.6rem' }}>
-            هنوز درخواستی ثبت نکرده‌اید. از دکمه «ثبت کار» در پایین صفحه شروع کنید.
-          </p>
         ) : (
-          <div className="list-stack" style={{ marginTop: '0.75rem' }}>
-            {requests.slice(0, 3).map((req) => {
-              const meta = REQUEST_STATUS_META[req.status];
-              return (
-                <Link key={req.id} to={`/requests/${req.id}`} className="item-card">
-                  <div className="item-card-header">
-                    <strong>
-                      درخواست #{req.id} — {req.category.name}
-                    </strong>
-                    <span className={meta.badgeClass}>{meta.label}</span>
-                  </div>
-                  <p className="item-card-desc">
-                    {req.description.length > 90
-                      ? `${req.description.slice(0, 90)}...`
-                      : req.description}
-                  </p>
-                  <div className="item-card-meta">
-                    <span>پذیرفته‌شده: {req.accepted_count} نفر</span>
-                    <span>در انتظار پاسخ: {req.pending_count} نفر</span>
-                  </div>
-                </Link>
-              );
-            })}
+          <div className="feed-stream">
+            {isShowingDiscover && (
+              <div className="feed-discover-banner">
+                <Sparkles size={15} />
+                <span>
+                  برای دیدن نمونه‌کارهای اختصاصی در خانه، متخصصین مورد علاقه‌تان را از{' '}
+                  <Link to="/explore">اکسپلور</Link> دنبال کنید.
+                </span>
+              </div>
+            )}
+
+            {activePosts.length === 0 && (
+              <>
+                {renderProductsCarousel()}
+                {renderJobsCarousel()}
+                <div className="feed-empty-card">
+                  <Compass size={28} />
+                  <strong>هنوز پستی در فید شما نیست</strong>
+                  <p>کاربران را دنبال کنید تا نمونه‌کارها و استوری‌هایشان اینجا نمایش داده شود.</p>
+                  <Link to="/explore" className="btn-primary">
+                    ورود به اکسپلور
+                  </Link>
+                </div>
+              </>
+            )}
+
+            {activePosts.map((post, idx) => (
+              <div key={`slot-${post.id}`} className="feed-slot">
+                {renderPostCard(post)}
+                {idx === 0 && renderProductsCarousel()}
+                {(idx === 1 || (activePosts.length === 1 && idx === 0)) && renderJobsCarousel()}
+              </div>
+            ))}
           </div>
         )}
       </div>

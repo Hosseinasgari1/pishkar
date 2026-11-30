@@ -5,6 +5,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { EmployerRequestDetailPage } from './pages/EmployerRequestDetailPage';
 import { ExploreJobDetailPage } from './pages/ExploreJobDetailPage';
 import { ExploreJobsPage } from './pages/ExploreJobsPage';
+import { ExplorePage } from './pages/ExplorePage';
 import { FakeGatewayPage } from './pages/FakeGatewayPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyJobsHubPage } from './pages/MyJobsHubPage';
@@ -102,6 +103,14 @@ export function App() {
             element={
               <ProtectedRoute stage="authenticated">
                 <WorkerPublicProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/explore"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <ExplorePage />
               </ProtectedRoute>
             }
           />

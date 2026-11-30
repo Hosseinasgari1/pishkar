@@ -159,3 +159,35 @@ class WorkerCredential(models.Model):
 
     def __str__(self) -> str:
         return f"WorkerCredential({self.user.username}, {self.kind}, {self.title})"
+
+
+class UserFollow(models.Model):
+    """Follower -> following relation for home feed stories, posts, and explorer discovery."""
+
+    follower = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="following_relations",
+    )
+    following = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="follower_relations",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["follower", "following"],
+                name="unique_user_follow",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(follower=models.F("following")),
+                name="prevent_self_follow",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"UserFollow({self.follower_id} -> {self.following_id})"

@@ -3,12 +3,15 @@ from django.urls import path
 from apps.profiles.views import (
     CredentialDeleteView,
     CredentialListCreateView,
+    HomeFeedView,
     MeProfileView,
     MeView,
     PortfolioDeleteView,
     PortfolioListCreateView,
     RoleSelectView,
     SkillCategoryListView,
+    UnifiedExploreView,
+    WorkerFollowView,
     WorkerPublicProfileView,
 )
 
@@ -29,5 +32,12 @@ urlpatterns = [
         WorkerPublicProfileView.as_view(),
         name="worker-public-profile",
     ),
+    path(
+        "profiles/workers/<int:pk>/follow/",
+        WorkerFollowView.as_view(),
+        name="worker-follow",
+    ),
+    path("feed/", HomeFeedView.as_view(), name="home-feed"),
+    path("explore/", UnifiedExploreView.as_view(), name="unified-explore"),
     path("skills/", SkillCategoryListView.as_view(), name="skill-categories"),
 ]

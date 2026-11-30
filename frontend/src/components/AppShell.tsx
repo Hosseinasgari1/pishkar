@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   Briefcase,
+  Compass,
   Download,
   Home,
   MessageSquare,
   Plus,
-  Search,
   ShieldCheck,
   User as UserIcon,
   Wallet,
@@ -91,7 +91,8 @@ export function AppShell({
     pathname.startsWith('/rooms/') ||
     pathname.startsWith('/workshops/');
 
-  const isSearchActive =
+  const isExploreActive =
+    pathname === '/explore' ||
     pathname === '/jobs/search' ||
     pathname === '/jobs/inbox' ||
     pathname.startsWith('/jobs/explore/');
@@ -179,16 +180,16 @@ export function AppShell({
           </NavLink>
 
           <Link
-            to="/jobs/search"
-            className={`bottom-tab ${isSearchActive ? 'is-active' : ''}`}
+            to="/explore"
+            className={`bottom-tab ${isExploreActive ? 'is-active' : ''}`}
           >
             <span className="bottom-tab-icon">
-              <Search size={19} />
+              <Compass size={19} />
               {workerPendingCount > 0 && (
                 <span className="bottom-tab-badge">{workerPendingCount}</span>
               )}
             </span>
-            <span className="bottom-tab-label">جستجو</span>
+            <span className="bottom-tab-label">اکسپلور</span>
           </Link>
 
           <NavLink

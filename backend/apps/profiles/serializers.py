@@ -9,6 +9,7 @@ from apps.profiles.models import (
     PortfolioItem,
     Profile,
     SkillCategory,
+    UserFollow,
     WorkerCredential,
     WorkerProfile,
 )
@@ -290,6 +291,8 @@ def build_profile_payload(user: User, request=None) -> dict:
         }
 
     employer_profile, _ = EmployerProfile.objects.get_or_create(user=user)
+    followers_count = UserFollow.objects.filter(following=user).count()
+    following_count = UserFollow.objects.filter(follower=user).count()
 
     return {
         "id": user.id,
@@ -306,6 +309,8 @@ def build_profile_payload(user: User, request=None) -> dict:
         "bio": profile.bio,
         "is_completed": profile.is_completed,
         "worker_completed": shared["worker_completed"],
+        "followers_count": followers_count,
+        "following_count": following_count,
         "worker_profile": {
             "skill_ids": shared["skill_ids"],
             "skills": shared["skills"],
@@ -328,6 +333,14 @@ def build_public_worker_payload(worker: User, request=None) -> dict:
     shared = _build_showcase_shared_data(worker, request=request)
     profile: Profile = shared["profile"]
     worker_profile: WorkerProfile = shared["worker_profile"]
+    followers_count = UserFollow.objects.filter(following=worker).count()
+    following_count = UserFollow.objects.filter(follower=worker).count()
+    is_following = False
+    if request is not None and request.user.is_authenticated and request.user.id != worker.id:
+        is_following = UserFollow.objects.filter(
+            follower=request.user,
+            following=worker,
+        ).exists()
 
     return {
         "id": worker.id,
@@ -341,6 +354,9 @@ def build_public_worker_payload(worker: User, request=None) -> dict:
         "bio": profile.bio,
         "is_completed": profile.is_completed,
         "worker_completed": shared["worker_completed"],
+        "followers_count": followers_count,
+        "following_count": following_count,
+        "is_following": is_following,
         "worker_profile": {
             "skill_ids": shared["skill_ids"],
             "skills": shared["skills"],
@@ -352,3 +368,45 @@ def build_public_worker_payload(worker: User, request=None) -> dict:
         "credentials": shared["credentials"],
         "stats": shared["stats"],
     }
+
+
+def serialize_public_creator(
+    creator: User,
+    *,
+    following_ids: set[int] | None = None,
+    request=None,
+) -> dict:
+    """Compact safe summary of a creator/worker for feed stories, cards, and explorer."""
+    profile = getattr(creator, "profile", None)
+    worker_profile = getattr(creator, "worker_profile", None)
+    skills = list(worker_profile.skills.all()) if worker_profile else []
+    return {
+        "id": creator.id,
+        "full_name": (profile.full_name if profile and profile.full_name else "کاربر پیشکار"),
+        "headline": (
+            profile.headline
+            if profile and profile.headline
+            else (f"متخصص {skills[0].name}" if skills else "عضو پیشکار")
+        ),
+        "city": profile.city if profile else "",
+        "avatar": _abs_media_url(profile.avatar, request) if profile else None,
+        "is_verified": bool(creator.is_phone_verified and profile and profile.is_completed),
+        "is_following": creator.id in (following_ids or set()),
+        "skills": [{"id": s.id, "name": s.name} for s in skills[:4]],
+    }
+
+
+def serialize_feed_showcase_item(
+    item: PortfolioItem,
+    *,
+    following_ids: set[int] | None = None,
+    request=None,
+) -> dict:
+    """Serialize a portfolio work sample or store product together with safe creator metadata."""
+    data = PortfolioItemSerializer(item, context={"request": request}).data
+    data["author"] = serialize_public_creator(
+        item.user,
+        following_ids=following_ids,
+        request=request,
+    )
+    return data

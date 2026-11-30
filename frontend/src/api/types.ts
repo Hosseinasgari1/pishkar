@@ -150,6 +150,8 @@ export interface ProfilePayload {
   bio: string;
   is_completed: boolean;
   worker_completed: boolean;
+  followers_count?: number;
+  following_count?: number;
   worker_profile?: WorkerProfileData;
   employer_profile?: EmployerProfileData;
   portfolio_items: PortfolioItem[];
@@ -169,10 +171,49 @@ export interface PublicWorkerProfile {
   bio: string;
   is_completed: boolean;
   worker_completed: boolean;
+  followers_count: number;
+  following_count: number;
+  is_following: boolean;
   worker_profile: WorkerProfileData;
   portfolio_items: PortfolioItem[];
   credentials: WorkerCredential[];
   stats: ProfileStats;
+}
+
+export interface PublicCreatorSummary {
+  id: number;
+  full_name: string;
+  headline: string;
+  city: string;
+  avatar: string | null;
+  is_verified: boolean;
+  is_following: boolean;
+  skills: { id: number; name: string }[];
+}
+
+export interface FeedShowcaseItem extends PortfolioItem {
+  author: PublicCreatorSummary;
+}
+
+export interface HomeFeedResponse {
+  stories: PublicCreatorSummary[];
+  suggested_creators: PublicCreatorSummary[];
+  posts: FeedShowcaseItem[];
+  discover_posts: FeedShowcaseItem[];
+  related_products: FeedShowcaseItem[];
+  related_jobs: ExploreJobItem[];
+  following_count: number;
+}
+
+export type ExploreTab = 'all' | 'portfolio' | 'products' | 'jobs' | 'creators';
+
+export interface UnifiedExploreResponse {
+  query: string;
+  tab: ExploreTab;
+  portfolio_items: FeedShowcaseItem[];
+  products: FeedShowcaseItem[];
+  jobs: ExploreJobItem[];
+  creators: PublicCreatorSummary[];
 }
 
 export interface ProfileUpdateInput {

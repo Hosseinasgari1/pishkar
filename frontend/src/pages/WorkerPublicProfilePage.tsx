@@ -18,6 +18,7 @@ export function WorkerPublicProfilePage() {
   const [worker, setWorker] = useState<PublicWorkerProfile | null>(null);
   const [skillsTree, setSkillsTree] = useState<SkillCategoryTree[]>([]);
   const [loading, setLoading] = useState(true);
+  const [followBusy, setFollowBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,6 +51,27 @@ export function WorkerPublicProfilePage() {
       active = false;
     };
   }, [numericId]);
+
+  const handleToggleFollow = async () => {
+    if (!worker || followBusy) return;
+    try {
+      setFollowBusy(true);
+      const res = await profileApi.toggleFollowWorker(worker.id, !worker.is_following);
+      setWorker((prev) =>
+        prev
+          ? {
+              ...prev,
+              is_following: res.is_following,
+              followers_count: res.followers_count,
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'تغییر وضعیت دنبال‌کردن ناموفق بود.'));
+    } finally {
+      setFollowBusy(false);
+    }
+  };
 
   const handleBack = () => {
     if (fromRequestId) {
@@ -125,6 +147,10 @@ export function WorkerPublicProfilePage() {
         portfolioItems={worker.portfolio_items || []}
         credentials={worker.credentials || []}
         stats={worker.stats}
+        followersCount={worker.followers_count}
+        isFollowing={worker.is_following}
+        followBusy={followBusy}
+        onToggleFollow={handleToggleFollow}
         publicContextBanner={contextBanner}
         onBack={handleBack}
       />
