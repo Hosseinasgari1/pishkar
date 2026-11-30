@@ -15,7 +15,7 @@ export function DevCodeBox({ code, onUseCode }: DevCodeBoxProps) {
       <div className="dev-code-header">
         <span className="dev-code-badge">
           <Terminal size={14} />
-          <span>حالت توسعه</span>
+          <span>حالت آزمایشی</span>
         </span>
         {onUseCode && (
           <button

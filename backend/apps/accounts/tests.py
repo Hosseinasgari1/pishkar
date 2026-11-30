@@ -132,6 +132,53 @@ class AuthAndOTPTests(APITestCase):
         self.assertEqual(resend_res.status_code, status.HTTP_200_OK)
         self.assertNotIn("dev_code", resend_res.data)
 
+    @override_settings(DEBUG=False, SMS_BACKEND="console", EXPOSE_TEST_OTP=True)
+    def test_dev_code_is_returned_when_expose_test_otp_is_enabled_with_console_backend(self):
+        res = self.client.post(
+            self.register_url,
+            {
+                "username": "staging_user",
+                "password": "StrongPassword!123",
+                "phone": "09120002233",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertIn("dev_code", res.data)
+        self.assertRegex(res.data["dev_code"], r"^\d{6}$")
+
+        PhoneOTP.objects.filter(phone="09120002233").update(
+            created_at=timezone.now() - timedelta(seconds=65)
+        )
+        resend_res = self.client.post(
+            self.resend_url,
+            {"phone": "09120002233"},
+            format="json",
+        )
+        self.assertEqual(resend_res.status_code, status.HTTP_200_OK)
+        self.assertIn("dev_code", resend_res.data)
+        self.assertRegex(resend_res.data["dev_code"], r"^\d{6}$")
+
+    @override_settings(
+        DEBUG=False,
+        SMS_BACKEND="apps.accounts.tests.DummySmsBackend",
+        EXPOSE_TEST_OTP=True,
+    )
+    def test_dev_code_is_not_returned_with_expose_test_otp_when_non_console_backend_active(self):
+        DummySmsBackend.sent_messages = []
+        res = self.client.post(
+            self.register_url,
+            {
+                "username": "staging_provider_user",
+                "password": "StrongPassword!123",
+                "phone": "09120004455",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertNotIn("dev_code", res.data)
+        self.assertEqual(len(DummySmsBackend.sent_messages), 1)
+
     @override_settings(DEBUG=True, SMS_BACKEND="apps.accounts.tests.DummySmsBackend")
     def test_dev_code_is_not_returned_when_non_console_backend_active(self):
         DummySmsBackend.sent_messages = []

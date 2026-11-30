@@ -155,6 +155,7 @@ JWT_REFRESH_COOKIE_SECURE = _env_bool("JWT_REFRESH_COOKIE_SECURE", not DEBUG)
 
 # SMS & OTP configuration
 SMS_BACKEND = os.getenv("SMS_BACKEND", "console")
+EXPOSE_TEST_OTP = _env_bool("EXPOSE_TEST_OTP", False)
 OTP_TTL_SECONDS = int(os.getenv("OTP_TTL_SECONDS", "120"))
 OTP_RESEND_COOLDOWN_SECONDS = int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60"))
 OTP_MAX_ATTEMPTS = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))

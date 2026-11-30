@@ -59,10 +59,12 @@ def verify_otp_hash(code: str, code_hash: str) -> bool:
 
 
 def should_expose_dev_code() -> bool:
-    """Only expose dev_code in local development when ConsoleSmsBackend is active."""
+    """Expose dev_code when console SMS backend is active in debug or test-OTP mode."""
+    if getattr(settings, "SMS_BACKEND", "").strip().lower() != "console":
+        return False
     return bool(
         getattr(settings, "DEBUG", False)
-        and getattr(settings, "SMS_BACKEND", "").strip().lower() == "console"
+        or getattr(settings, "EXPOSE_TEST_OTP", False)
     )
 
 
