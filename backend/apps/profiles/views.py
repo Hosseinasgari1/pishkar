@@ -17,6 +17,7 @@ from apps.profiles.models import (
     PortfolioItem,
     Profile,
     SkillCategory,
+    WorkerCredential,
     WorkerProfile,
 )
 from apps.profiles.serializers import (
@@ -26,7 +27,10 @@ from apps.profiles.serializers import (
     ProfileUpdateSerializer,
     RoleSelectSerializer,
     SkillCategoryTreeSerializer,
+    WorkerCredentialCreateSerializer,
+    WorkerCredentialSerializer,
     build_profile_payload,
+    build_public_worker_payload,
 )
 
 
@@ -307,3 +311,58 @@ class PortfolioDeleteView(APIView):
             item.image.delete(save=False)
         item.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CredentialListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get(self, request):
+        items = WorkerCredential.objects.filter(user=request.user)
+        return Response(
+            WorkerCredentialSerializer(items, many=True, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def post(self, request):
+        if not request.user.is_phone_verified:
+            return Response(
+                {"detail": "ابتدا شماره موبایل خود را تایید کنید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = WorkerCredentialCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item = serializer.save(user=request.user)
+        return Response(
+            WorkerCredentialSerializer(item, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CredentialDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk: int):
+        item = get_object_or_404(WorkerCredential, pk=pk, user=request.user)
+        if item.document_image:
+            item.document_image.delete(save=False)
+        item.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class WorkerPublicProfileView(APIView):
+    """Employer/authenticated showcase view of a worker's full profile without PII/contact info."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk: int):
+        worker = get_object_or_404(
+            User.objects.select_related("profile", "worker_profile"),
+            pk=pk,
+            is_active=True,
+            is_phone_verified=True,
+        )
+        return Response(
+            build_public_worker_payload(worker, request=request),
+            status=status.HTTP_200_OK,
+        )

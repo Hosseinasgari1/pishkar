@@ -49,7 +49,11 @@ def _employer_request_queryset():
                     "worker",
                     "worker__profile",
                     "worker__worker_profile",
-                ).prefetch_related("worker__worker_profile__skills"),
+                ).prefetch_related(
+                    "worker__worker_profile__skills",
+                    "worker__portfolio_items",
+                    "worker__credentials",
+                ),
             ),
         )
     )

@@ -1,20 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  BadgeCheck,
-  Briefcase,
   Camera,
-  ChevronRight,
-  Download,
-  Eye,
-  Image as ImageIcon,
-  LogOut,
-  MapPin,
-  MoreVertical,
-  Pencil,
-  Plus,
-  ShoppingBag,
-  Star,
-  Trash2,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -24,15 +10,16 @@ import { extractApiErrorMessage } from '../api/client';
 import { profileApi } from '../api/profileApi';
 import {
   GeoLocation,
-  PortfolioItem,
   ProfilePayload,
   SkillCategoryTree,
   WorkMode,
+  WorkerCredentialKind,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { usePwaInstall } from '../auth/usePwaInstall';
 import { AppShell } from '../components/AppShell';
 import { LocationPickerCard } from '../components/IranMapPicker';
+import { WorkerShowcase } from '../components/WorkerShowcase';
 
 interface BasicFormValues {
   full_name: string;
@@ -78,10 +65,6 @@ function isValidNationalCode(raw: string): boolean {
   return rem < 2 ? check === rem : check === 11 - rem;
 }
 
-function formatToman(amount: number): string {
-  return `${amount.toLocaleString('fa-IR')} تومان`;
-}
-
 export function ProfilePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -92,10 +75,6 @@ export function ProfilePage() {
   const [skillsTree, setSkillsTree] = useState<SkillCategoryTree[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  // Main showcase state
-  const [activeShowcaseTab, setActiveShowcaseTab] = useState<'portfolio' | 'product'>('portfolio');
-  const [menuOpen, setMenuOpen] = useState(false);
 
   // Edit profile modal state
   const [editOpen, setEditOpen] = useState(() => searchParams.get('tab') === 'worker');
@@ -131,8 +110,18 @@ export function ProfilePage() {
   const [itemError, setItemError] = useState<string | null>(null);
   const [deletingItemId, setDeletingItemId] = useState<number | null>(null);
 
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const quickCoverInputRef = useRef<HTMLInputElement | null>(null);
+  // Add credential (work history / certificate) modal state
+  const [addCredentialOpen, setAddCredentialOpen] = useState(false);
+  const [newCredKind, setNewCredKind] = useState<WorkerCredentialKind>('experience');
+  const [newCredTitle, setNewCredTitle] = useState('');
+  const [newCredOrg, setNewCredOrg] = useState('');
+  const [newCredPeriod, setNewCredPeriod] = useState('');
+  const [newCredDesc, setNewCredDesc] = useState('');
+  const [newCredFile, setNewCredFile] = useState<File | null>(null);
+  const [newCredPreview, setNewCredPreview] = useState<string | null>(null);
+  const [creatingCred, setCreatingCred] = useState(false);
+  const [credError, setCredError] = useState<string | null>(null);
+  const [deletingCredId, setDeletingCredId] = useState<number | null>(null);
 
   const {
     register,
@@ -160,17 +149,6 @@ export function ProfilePage() {
       setEditOpen(true);
     }
   }, [searchParams]);
-
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    function handleOutsideClick(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [menuOpen]);
 
   const syncProfileState = (prof: ProfilePayload) => {
     setProfile(prof);
@@ -223,25 +201,11 @@ export function ProfilePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const portfolioItems = useMemo(
-    () => (profile?.portfolio_items || []).filter((item) => item.kind === 'portfolio'),
-    [profile]
-  );
-
-  const productItems = useMemo(
-    () => (profile?.portfolio_items || []).filter((item) => item.kind === 'product'),
-    [profile]
-  );
-
-  const visibleItems: PortfolioItem[] =
-    activeShowcaseTab === 'portfolio' ? portfolioItems : productItems;
-
   const openEditModal = (tab: 'basic' | 'worker' = 'basic') => {
     setSaveError(null);
     setSaveSuccess(null);
     setEditTab(tab);
     setEditOpen(true);
-    setMenuOpen(false);
   };
 
   const closeEditModal = () => {
@@ -261,7 +225,18 @@ export function ProfilePage() {
     setNewItemPreview(null);
     setItemError(null);
     setAddItemOpen(true);
-    setMenuOpen(false);
+  };
+
+  const openAddCredentialModal = (kind: WorkerCredentialKind) => {
+    setNewCredKind(kind);
+    setNewCredTitle('');
+    setNewCredOrg('');
+    setNewCredPeriod('');
+    setNewCredDesc('');
+    setNewCredFile(null);
+    setNewCredPreview(null);
+    setCredError(null);
+    setAddCredentialOpen(true);
   };
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -405,7 +380,6 @@ export function ProfilePage() {
       setProfile((prev) =>
         prev ? { ...prev, portfolio_items: [created, ...(prev.portfolio_items || [])] } : prev
       );
-      setActiveShowcaseTab(newItemKind);
       setAddItemOpen(false);
     } catch (err) {
       setItemError(extractApiErrorMessage(err, 'خطا در ثبت آیتم جدید.'));
@@ -433,6 +407,55 @@ export function ProfilePage() {
     }
   };
 
+  const onCreateCredential = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredError(null);
+
+    if (!newCredTitle.trim()) {
+      setCredError('عنوان سابقه یا مدرک را وارد کنید.');
+      return;
+    }
+
+    setCreatingCred(true);
+    try {
+      const created = await profileApi.createCredential({
+        kind: newCredKind,
+        title: newCredTitle.trim(),
+        organization: newCredOrg.trim(),
+        period: newCredPeriod.trim(),
+        description: newCredDesc.trim(),
+        document_image: newCredFile,
+      });
+      setProfile((prev) =>
+        prev ? { ...prev, credentials: [created, ...(prev.credentials || [])] } : prev
+      );
+      setAddCredentialOpen(false);
+    } catch (err) {
+      setCredError(extractApiErrorMessage(err, 'خطا در ثبت سابقه یا مدرک.'));
+    } finally {
+      setCreatingCred(false);
+    }
+  };
+
+  const onDeleteCredential = async (id: number) => {
+    setDeletingCredId(id);
+    try {
+      await profileApi.deleteCredential(id);
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              credentials: (prev.credentials || []).filter((c) => c.id !== id),
+            }
+          : prev
+      );
+    } catch (err) {
+      setLoadError(extractApiErrorMessage(err, 'حذف سابقه یا مدرک انجام نشد.'));
+    } finally {
+      setDeletingCredId(null);
+    }
+  };
+
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
@@ -454,25 +477,6 @@ export function ProfilePage() {
         ? profile.employer_profile.company_name
         : 'کاربر پیشکار');
 
-  const workModeSummary = useMemo(() => {
-    const modes = profile?.worker_profile?.work_modes || [];
-    if (modes.includes('onsite') && modes.includes('remote')) return 'حضوری و آنلاین';
-    if (modes.includes('onsite')) return 'حضوری در محل';
-    if (modes.includes('remote')) return 'آنلاین / دورکاری';
-    return '';
-  }, [profile]);
-
-  const locationSummary = [profile?.city?.trim(), workModeSummary].filter(Boolean).join('، ');
-
-  const skillsBadgeText = useMemo(() => {
-    const skills = profile?.worker_profile?.skills || [];
-    if (skills.length === 0) {
-      return profile?.is_completed ? 'هویت تاییدشده' : 'پروفایل در انتظار تکمیل';
-    }
-    if (skills.length === 1) return skills[0].name;
-    return `${skills[0].name} (+${skills.length - 1})`;
-  }, [profile]);
-
   if (loading) {
     return (
       <AppShell hideTopBar hidePageHeader flush>
@@ -484,311 +488,47 @@ export function ProfilePage() {
     );
   }
 
+  const targetUserId = profile?.id ?? user?.id;
+
   return (
     <AppShell hideTopBar hidePageHeader flush>
-      <div className="profile-showcase">
-        {/* Top Cover Banner */}
-        <div className="profile-cover-wrap">
-          {profile?.cover_image ? (
-            <img src={profile.cover_image} alt="تصویر کاور پروفایل" className="profile-cover-img" />
-          ) : (
-            <div className="profile-cover-fallback" />
-          )}
-
-          <div className="profile-cover-scrim" />
-
-          <div className="profile-cover-nav">
-            <button
-              type="button"
-              className="profile-glass-icon-btn"
-              onClick={() => navigate(-1)}
-              aria-label="بازگشت"
-              title="بازگشت"
-            >
-              <ChevronRight size={20} />
-            </button>
-
-            <div className="profile-menu-anchor" ref={menuRef}>
-              <button
-                type="button"
-                className="profile-glass-icon-btn"
-                onClick={() => setMenuOpen((prev) => !prev)}
-                aria-label="منوی پروفایل"
-                title="گزینه‌های پروفایل"
-              >
-                <MoreVertical size={20} />
-              </button>
-
-              {menuOpen && (
-                <div className="profile-dropdown-menu" role="menu">
-                  <button
-                    type="button"
-                    className="profile-dropdown-item"
-                    onClick={() => openEditModal('basic')}
-                  >
-                    <Pencil size={15} />
-                    <span>ویرایش پروفایل و کاور</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="profile-dropdown-item"
-                    onClick={() => openEditModal('worker')}
-                  >
-                    <Briefcase size={15} />
-                    <span>مهارت‌ها و موقعیت نیروی کار</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="profile-dropdown-item"
-                    onClick={() => openAddItemModal(activeShowcaseTab)}
-                  >
-                    <Plus size={15} />
-                    <span>
-                      {activeShowcaseTab === 'portfolio' ? 'افزودن نمونه کار' : 'افزودن محصول'}
-                    </span>
-                  </button>
-                  {canInstall && !isInstalled && (
-                    <button
-                      type="button"
-                      className="profile-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void triggerInstall();
-                      }}
-                    >
-                      <Download size={15} />
-                      <span>نصب اپلیکیشن</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="profile-dropdown-item is-danger"
-                    onClick={() => void handleLogout()}
-                  >
-                    <LogOut size={15} />
-                    <span>خروج از حساب</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="profile-cover-change-chip"
-            onClick={() => quickCoverInputRef.current?.click()}
-            title="تغییر تصویر کاور"
-          >
-            <Camera size={14} />
-            <span>تغییر کاور</span>
-          </button>
-          <input
-            ref={quickCoverInputRef}
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            onChange={(e) => void handleQuickCoverUpload(e)}
-          />
-        </div>
-
-        {/* Profile Identity Header */}
-        <div className="profile-header-card">
-          <div className="profile-top-row">
-            <div className="profile-avatar-shell">
-              <div className="profile-avatar-circle">
-                {profile?.avatar ? (
-                  <img src={profile.avatar} alt={displayName} />
-                ) : (
-                  <UserIcon size={40} className="profile-avatar-placeholder" />
-                )}
-              </div>
-              {(profile?.is_phone_verified ?? user?.is_phone_verified) && (
-                <span className="profile-avatar-verified" title="شماره موبایل تاییدشده">
-                  <BadgeCheck size={16} />
-                </span>
-              )}
-            </div>
-
-            <div className="profile-header-cta-group">
-              <button
-                type="button"
-                className="profile-edit-pill-btn"
-                onClick={() => openEditModal('basic')}
-              >
-                <Pencil size={14} />
-                <span>ویرایش پروفایل</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="profile-identity-block">
-            <div className="profile-name-row">
-              <h1 className="profile-display-name">{displayName}</h1>
-              {(profile?.is_completed || user?.is_phone_verified) && (
-                <span className="profile-verified-shield" title="حساب تاییدشده">
-                  <BadgeCheck size={19} />
-                </span>
-              )}
-            </div>
-            <p className="profile-headline-text">{displayHeadline}</p>
-          </div>
-
-          {profile?.bio?.trim() ? (
-            <p className="profile-bio-centered">{profile.bio.trim()}</p>
-          ) : (
-            <button
-              type="button"
-              className="profile-bio-placeholder-btn"
-              onClick={() => openEditModal('basic')}
-            >
-              توضیحات یا معرفی کوتاهی برای پروفایل خود بنویسید...
-            </button>
-          )}
-
-          <div className="profile-meta-pills">
-            <button
-              type="button"
-              className="profile-meta-pill"
-              onClick={() => openEditModal('worker')}
-            >
-              <Star size={14} className="profile-star-icon" />
-              <span>{skillsBadgeText}</span>
-            </button>
-
-            <button
-              type="button"
-              className="profile-meta-pill"
-              onClick={() => openEditModal(profile?.city ? 'basic' : 'worker')}
-            >
-              <MapPin size={14} className="profile-pin-icon" />
-              <span>{locationSummary || 'ثبت شهر و موقعیت'}</span>
-            </button>
-          </div>
-
-          {!profile?.worker_completed && (
-            <div className="profile-worker-nudge">
-              <span>برای دریافت پیشنهادهای کاری متناسب، مهارت‌ها و محدوده کاری خود را کامل کنید.</span>
-              <button
-                type="button"
-                className="profile-worker-nudge-btn"
-                onClick={() => openEditModal('worker')}
-              >
-                تکمیل اطلاعات نیروی کار
-              </button>
-            </div>
-          )}
-
-          {loadError && <div className="alert-error">{loadError}</div>}
-        </div>
-
-        {/* Underline Tabs */}
-        <div className="profile-tabs-bar" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeShowcaseTab === 'portfolio'}
-            className={`profile-tab-btn ${activeShowcaseTab === 'portfolio' ? 'is-active' : ''}`}
-            onClick={() => setActiveShowcaseTab('portfolio')}
-          >
-            <ImageIcon size={17} />
-            <span>نمونه کارها ({portfolioItems.length})</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeShowcaseTab === 'product'}
-            className={`profile-tab-btn ${activeShowcaseTab === 'product' ? 'is-active' : ''}`}
-            onClick={() => setActiveShowcaseTab('product')}
-          >
-            <ShoppingBag size={17} />
-            <span>محصولات فروشگاهی ({productItems.length})</span>
-          </button>
-        </div>
-
-        {/* Portfolio / Storefront Grid */}
-        <div className="profile-grid-section">
-          <div className="profile-grid-toolbar">
-            <span className="profile-grid-count">
-              {activeShowcaseTab === 'portfolio'
-                ? `${portfolioItems.length} نمونه کار ثبت‌شده`
-                : `${productItems.length} محصول ثبت‌شده`}
-            </span>
-            <button
-              type="button"
-              className="profile-add-item-btn"
-              onClick={() => openAddItemModal(activeShowcaseTab)}
-            >
-              <Plus size={15} />
-              <span>
-                {activeShowcaseTab === 'portfolio' ? 'افزودن نمونه کار' : 'افزودن محصول'}
-              </span>
-            </button>
-          </div>
-
-          {visibleItems.length === 0 ? (
-            <div className="profile-empty-showcase">
-              <div className="profile-empty-icon">
-                {activeShowcaseTab === 'portfolio' ? (
-                  <ImageIcon size={28} />
-                ) : (
-                  <ShoppingBag size={28} />
-                )}
-              </div>
-              <p>
-                {activeShowcaseTab === 'portfolio'
-                  ? 'هنوز نمونه کاری ثبت نکرده‌اید.'
-                  : 'هنوز محصولی برای فروش ثبت نکرده‌اید.'}
-              </p>
-              <button
-                type="button"
-                className="btn-primary btn-sm"
-                onClick={() => openAddItemModal(activeShowcaseTab)}
-              >
-                <Plus size={15} />
-                <span>
-                  {activeShowcaseTab === 'portfolio'
-                    ? 'افزودن اولین نمونه کار'
-                    : 'افزودن اولین محصول'}
-                </span>
-              </button>
-            </div>
-          ) : (
-            <div className="portfolio-grid">
-              {visibleItems.map((item) => (
-                <article key={item.id} className="portfolio-card">
-                  <div className="portfolio-card-media">
-                    <img src={item.image} alt={item.title} loading="lazy" />
-
-                    <span className="portfolio-view-badge">
-                      <Eye size={13} />
-                      <span>{item.views_count}</span>
-                    </span>
-
-                    <button
-                      type="button"
-                      className="portfolio-delete-btn"
-                      onClick={() => void onDeletePortfolioItem(item.id)}
-                      disabled={deletingItemId === item.id}
-                      aria-label={`حذف ${item.title}`}
-                      title="حذف"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-
-                  <div className="portfolio-card-body">
-                    <h3 className="portfolio-card-title">{item.title}</h3>
-                    {item.kind === 'product' && item.price !== null && (
-                      <div className="portfolio-card-price">{formatToman(item.price)}</div>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <WorkerShowcase
+        mode="self"
+        displayName={displayName}
+        headline={displayHeadline}
+        avatar={profile?.avatar || null}
+        coverImage={profile?.cover_image || null}
+        bio={profile?.bio || ''}
+        city={profile?.city || ''}
+        isPhoneVerified={Boolean(profile?.is_phone_verified ?? user?.is_phone_verified)}
+        isCompleted={Boolean(profile?.is_completed)}
+        workerCompleted={Boolean(profile?.worker_completed)}
+        memberSince={profile?.member_since}
+        skills={profile?.worker_profile?.skills || []}
+        skillsTree={skillsTree}
+        workModes={profile?.worker_profile?.work_modes || []}
+        hasLocation={Boolean(
+          profile?.worker_profile?.has_location || profile?.worker_profile?.location
+        )}
+        portfolioItems={profile?.portfolio_items || []}
+        credentials={profile?.credentials || []}
+        stats={profile?.stats}
+        loadError={loadError}
+        onBack={() => navigate(-1)}
+        onQuickCoverUpload={(e) => void handleQuickCoverUpload(e)}
+        onOpenEdit={openEditModal}
+        onOpenAddItem={openAddItemModal}
+        onDeletePortfolioItem={(id) => void onDeletePortfolioItem(id)}
+        deletingItemId={deletingItemId}
+        onOpenAddCredential={openAddCredentialModal}
+        onDeleteCredential={(id) => void onDeleteCredential(id)}
+        deletingCredentialId={deletingCredId}
+        onPreviewPublic={targetUserId ? () => navigate(`/workers/${targetUserId}`) : undefined}
+        canInstall={canInstall}
+        isInstalled={isInstalled}
+        onTriggerInstall={() => void triggerInstall()}
+        onLogout={() => void handleLogout()}
+      />
 
       {/* Edit Profile & Worker Settings Modal */}
       {editOpen && (
@@ -1181,6 +921,157 @@ export function ProfilePage() {
 
               <button type="submit" className="btn-primary btn-full" disabled={creatingItem}>
                 {creatingItem ? 'در حال ثبت...' : 'ثبت در پروفایل'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Credential (Work History / Certificate) Modal */}
+      {addCredentialOpen && (
+        <div
+          className="sheet-backdrop"
+          onClick={() => setAddCredentialOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="sheet-modal sheet-modal--compact"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="افزودن سابقه یا مدرک"
+          >
+            <div className="sheet-modal-header">
+              <div>
+                <h2 className="sheet-modal-title">
+                  {newCredKind === 'experience' ? 'افزودن سابقه کاری' : 'افزودن مدرک یا گواهینامه'}
+                </h2>
+                <p className="sheet-modal-subtitle">
+                  در ویترین پروفایل و هنگام پذیرش کار برای کارفرما نمایش داده می‌شود
+                </p>
+              </div>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setAddCredentialOpen(false)}
+                aria-label="بستن"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form className="form-stack" onSubmit={(e) => void onCreateCredential(e)} noValidate>
+              <div className="tabs">
+                <button
+                  type="button"
+                  className={`tab-btn ${newCredKind === 'experience' ? 'is-active' : ''}`}
+                  onClick={() => setNewCredKind('experience')}
+                >
+                  سابقه کار
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${newCredKind === 'certificate' ? 'is-active' : ''}`}
+                  onClick={() => setNewCredKind('certificate')}
+                >
+                  مدرک / گواهینامه
+                </button>
+              </div>
+
+              {credError && <div className="alert-error">{credError}</div>}
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-title">
+                  {newCredKind === 'experience' ? 'عنوان شغلی / پروژه *' : 'عنوان مدرک یا دوره *'}
+                </label>
+                <input
+                  id="cred-title"
+                  className="input"
+                  placeholder={
+                    newCredKind === 'experience'
+                      ? 'مثلاً: تکنسین ارشد تاسیسات ساختمانی'
+                      : 'مثلاً: گواهینامه فنی و حرفه‌ای برق درجه ۱'
+                  }
+                  value={newCredTitle}
+                  onChange={(e) => setNewCredTitle(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-org">
+                  {newCredKind === 'experience'
+                    ? 'نام شرکت / کارفرما (اختیاری)'
+                    : 'مرجع صادرکننده (اختیاری)'}
+                </label>
+                <input
+                  id="cred-org"
+                  className="input"
+                  placeholder={
+                    newCredKind === 'experience'
+                      ? 'مثلاً: شرکت مهندسی سازه‌گستر'
+                      : 'مثلاً: سازمان آموزش فنی و حرفه‌ای'
+                  }
+                  value={newCredOrg}
+                  onChange={(e) => setNewCredOrg(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-period">
+                  {newCredKind === 'experience' ? 'بازه زمانی (اختیاری)' : 'سال یا تاریخ صدور (اختیاری)'}
+                </label>
+                <input
+                  id="cred-period"
+                  className="input"
+                  placeholder={newCredKind === 'experience' ? 'مثلاً: ۱۳۹۹ تا ۱۴۰۳' : 'مثلاً: ۱۴۰۲'}
+                  value={newCredPeriod}
+                  onChange={(e) => setNewCredPeriod(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-desc">
+                  توضیحات تکمیلی (اختیاری)
+                </label>
+                <textarea
+                  id="cred-desc"
+                  className="input textarea"
+                  rows={3}
+                  placeholder="خلاصه‌ای از مسئولیت‌ها، دستاوردها یا مهارت‌های مرتبط..."
+                  value={newCredDesc}
+                  onChange={(e) => setNewCredDesc(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-image">
+                  تصویر مدرک یا گواهی (اختیاری)
+                </label>
+                <label htmlFor="cred-image" className="item-upload-dropzone">
+                  {newCredPreview ? (
+                    <img src={newCredPreview} alt="پیش‌نمایش مدرک" className="item-upload-preview" />
+                  ) : (
+                    <div className="item-upload-empty">
+                      <Camera size={24} />
+                      <span>انتخاب تصویر مدرک یا گواهی</span>
+                    </div>
+                  )}
+                </label>
+                <input
+                  id="cred-image"
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setNewCredFile(file);
+                    setNewCredPreview(file ? URL.createObjectURL(file) : null);
+                  }}
+                />
+              </div>
+
+              <button type="submit" className="btn-primary btn-full" disabled={creatingCred}>
+                {creatingCred ? 'در حال ثبت...' : 'ذخیره در پروفایل'}
               </button>
             </form>
           </div>

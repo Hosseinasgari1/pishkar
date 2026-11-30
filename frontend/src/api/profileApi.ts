@@ -4,9 +4,12 @@ import {
   PortfolioItemCreateInput,
   ProfilePayload,
   ProfileUpdateInput,
+  PublicWorkerProfile,
   SkillCategoryTree,
   User,
   UserRole,
+  WorkerCredential,
+  WorkerCredentialCreateInput,
 } from './types';
 
 export const profileApi = {
@@ -92,6 +95,38 @@ export const profileApi = {
 
   async deletePortfolioItem(id: number): Promise<void> {
     await apiClient.delete(`/me/portfolio/${id}/`);
+  },
+
+  async createCredential(input: WorkerCredentialCreateInput): Promise<WorkerCredential> {
+    if (input.document_image instanceof File) {
+      const formData = new FormData();
+      formData.append('kind', input.kind);
+      formData.append('title', input.title);
+      if (input.organization) formData.append('organization', input.organization);
+      if (input.period) formData.append('period', input.period);
+      if (input.description) formData.append('description', input.description);
+      formData.append('document_image', input.document_image);
+      const { data } = await apiClient.post<WorkerCredential>('/me/credentials/', formData);
+      return data;
+    }
+
+    const { data } = await apiClient.post<WorkerCredential>('/me/credentials/', {
+      kind: input.kind,
+      title: input.title,
+      organization: input.organization || '',
+      period: input.period || '',
+      description: input.description || '',
+    });
+    return data;
+  },
+
+  async deleteCredential(id: number): Promise<void> {
+    await apiClient.delete(`/me/credentials/${id}/`);
+  },
+
+  async getPublicWorkerProfile(workerId: number): Promise<PublicWorkerProfile> {
+    const { data } = await apiClient.get<PublicWorkerProfile>(`/profiles/workers/${workerId}/`);
+    return data;
   },
 
   async getSkills(): Promise<SkillCategoryTree[]> {

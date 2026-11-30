@@ -128,3 +128,34 @@ class PortfolioItem(models.Model):
 
     def __str__(self) -> str:
         return f"PortfolioItem({self.user.username}, {self.kind}, {self.title})"
+
+
+class WorkerCredential(models.Model):
+    """Work history entry or certificate/credential shown on a worker's showcase profile."""
+
+    class Kind(models.TextChoices):
+        EXPERIENCE = "experience", "سابقه کار"
+        CERTIFICATE = "certificate", "مدرک و گواهینامه"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="credentials",
+    )
+    kind = models.CharField(
+        max_length=16,
+        choices=Kind.choices,
+        default=Kind.EXPERIENCE,
+    )
+    title = models.CharField(max_length=150)
+    organization = models.CharField(max_length=150, blank=True, default="")
+    period = models.CharField(max_length=80, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    document_image = models.ImageField(upload_to="credentials/", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"WorkerCredential({self.user.username}, {self.kind}, {self.title})"

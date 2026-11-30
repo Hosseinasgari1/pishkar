@@ -9,6 +9,7 @@ from apps.profiles.models import (
     PortfolioItem,
     Profile,
     SkillCategory,
+    WorkerCredential,
     WorkerProfile,
 )
 
@@ -148,6 +149,12 @@ class ProfileUpdateSerializer(serializers.Serializer):
         return attrs
 
 
+def _abs_media_url(file_field, request=None) -> str | None:
+    if not file_field:
+        return None
+    return request.build_absolute_uri(file_field.url) if request else file_field.url
+
+
 class PortfolioItemSerializer(serializers.ModelSerializer):
     image = serializers.SerializerMethodField()
 
@@ -156,10 +163,7 @@ class PortfolioItemSerializer(serializers.ModelSerializer):
         fields = ("id", "kind", "title", "image", "price", "views_count", "created_at")
 
     def get_image(self, obj: PortfolioItem) -> str | None:
-        if not obj.image:
-            return None
-        request = self.context.get("request")
-        return request.build_absolute_uri(obj.image.url) if request else obj.image.url
+        return _abs_media_url(obj.image, self.context.get("request"))
 
 
 class PortfolioItemCreateSerializer(serializers.ModelSerializer):
@@ -174,64 +178,177 @@ class PortfolioItemCreateSerializer(serializers.ModelSerializer):
         return cleaned
 
 
-def build_profile_payload(user: User, request=None) -> dict:
-    """Build unified response dictionary for GET/PATCH /api/me/profile/ with both roles."""
-    profile, _ = Profile.objects.get_or_create(user=user)
-    avatar_url = None
-    if profile.avatar:
-        avatar_url = (
-            request.build_absolute_uri(profile.avatar.url) if request else profile.avatar.url
-        )
-    cover_url = None
-    if profile.cover_image:
-        cover_url = (
-            request.build_absolute_uri(profile.cover_image.url)
-            if request
-            else profile.cover_image.url
+class WorkerCredentialSerializer(serializers.ModelSerializer):
+    document_image = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkerCredential
+        fields = (
+            "id",
+            "kind",
+            "title",
+            "organization",
+            "period",
+            "description",
+            "document_image",
+            "created_at",
         )
 
+    def get_document_image(self, obj: WorkerCredential) -> str | None:
+        return _abs_media_url(obj.document_image, self.context.get("request"))
+
+
+class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkerCredential
+        fields = ("kind", "title", "organization", "period", "description", "document_image")
+
+    def validate_title(self, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("عنوان سابقه یا مدرک الزامی است.")
+        return cleaned
+
+    def validate_organization(self, value: str) -> str:
+        return value.strip()
+
+    def validate_period(self, value: str) -> str:
+        return value.strip()
+
+    def validate_description(self, value: str) -> str:
+        return value.strip()
+
+
+def _build_showcase_shared_data(user: User, request=None) -> dict:
+    """Collect shared showcase profile, skills, portfolio, credentials, and stats."""
+    from apps.jobs.models import JobInvite
+
+    profile, _ = Profile.objects.get_or_create(user=user)
     worker_profile, _ = WorkerProfile.objects.get_or_create(user=user)
     skills = list(worker_profile.skills.select_related("parent").all())
+    worker_completed = bool(skills and (worker_profile.work_modes or []))
+    has_location = (
+        worker_profile.latitude is not None and worker_profile.longitude is not None
+    )
+
+    portfolio_items = list(PortfolioItem.objects.filter(user=user))
+    credentials = list(WorkerCredential.objects.filter(user=user))
+
+    portfolio_count = sum(1 for item in portfolio_items if item.kind == PortfolioItem.Kind.PORTFOLIO)
+    product_count = sum(1 for item in portfolio_items if item.kind == PortfolioItem.Kind.PRODUCT)
+    total_views = sum(item.views_count for item in portfolio_items)
+    completed_jobs_count = JobInvite.objects.filter(
+        worker=user,
+        status=JobInvite.Status.SELECTED,
+    ).count()
+
+    return {
+        "profile": profile,
+        "worker_profile": worker_profile,
+        "has_location": has_location,
+        "worker_completed": worker_completed,
+        "skills": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "parent": s.parent_id,
+                "parent_name": s.parent.name if s.parent else None,
+            }
+            for s in skills
+        ],
+        "skill_ids": [s.id for s in skills],
+        "portfolio_items": PortfolioItemSerializer(
+            portfolio_items,
+            many=True,
+            context={"request": request},
+        ).data,
+        "credentials": WorkerCredentialSerializer(
+            credentials,
+            many=True,
+            context={"request": request},
+        ).data,
+        "stats": {
+            "completed_jobs_count": completed_jobs_count,
+            "portfolio_count": portfolio_count,
+            "product_count": product_count,
+            "credentials_count": len(credentials),
+            "total_views": total_views,
+        },
+    }
+
+
+def build_profile_payload(user: User, request=None) -> dict:
+    """Build unified response dictionary for GET/PATCH /api/me/profile/ with both roles."""
+    shared = _build_showcase_shared_data(user, request=request)
+    profile: Profile = shared["profile"]
+    worker_profile: WorkerProfile = shared["worker_profile"]
     location = None
-    if worker_profile.latitude is not None and worker_profile.longitude is not None:
+    if shared["has_location"]:
         location = {
             "lat": float(worker_profile.latitude),
             "lng": float(worker_profile.longitude),
         }
-    worker_completed = bool(skills and (worker_profile.work_modes or []))
 
     employer_profile, _ = EmployerProfile.objects.get_or_create(user=user)
-    portfolio_qs = PortfolioItem.objects.filter(user=user)
 
     return {
+        "id": user.id,
         "role": user.role,
         "username": user.username,
         "is_phone_verified": user.is_phone_verified,
+        "member_since": user.date_joined.isoformat() if user.date_joined else None,
         "full_name": profile.full_name,
         "national_code": profile.national_code,
         "city": profile.city,
         "headline": profile.headline,
-        "avatar": avatar_url,
-        "cover_image": cover_url,
+        "avatar": _abs_media_url(profile.avatar, request),
+        "cover_image": _abs_media_url(profile.cover_image, request),
         "bio": profile.bio,
         "is_completed": profile.is_completed,
-        "worker_completed": worker_completed,
+        "worker_completed": shared["worker_completed"],
         "worker_profile": {
-            "skill_ids": [s.id for s in skills],
-            "skills": [
-                {"id": s.id, "name": s.name, "parent": s.parent_id}
-                for s in skills
-            ],
+            "skill_ids": shared["skill_ids"],
+            "skills": shared["skills"],
             "work_modes": worker_profile.work_modes or [],
             "location": location,
-            "is_completed": worker_completed,
+            "has_location": shared["has_location"],
+            "is_completed": shared["worker_completed"],
         },
         "employer_profile": {
             "company_name": employer_profile.company_name,
         },
-        "portfolio_items": PortfolioItemSerializer(
-            portfolio_qs,
-            many=True,
-            context={"request": request},
-        ).data,
+        "portfolio_items": shared["portfolio_items"],
+        "credentials": shared["credentials"],
+        "stats": shared["stats"],
+    }
+
+
+def build_public_worker_payload(worker: User, request=None) -> dict:
+    """Build public/employer-facing worker showcase payload without private contact/PII."""
+    shared = _build_showcase_shared_data(worker, request=request)
+    profile: Profile = shared["profile"]
+    worker_profile: WorkerProfile = shared["worker_profile"]
+
+    return {
+        "id": worker.id,
+        "is_phone_verified": worker.is_phone_verified,
+        "member_since": worker.date_joined.isoformat() if worker.date_joined else None,
+        "full_name": profile.full_name or "نیروی کار پیشکار",
+        "city": profile.city,
+        "headline": profile.headline,
+        "avatar": _abs_media_url(profile.avatar, request),
+        "cover_image": _abs_media_url(profile.cover_image, request),
+        "bio": profile.bio,
+        "is_completed": profile.is_completed,
+        "worker_completed": shared["worker_completed"],
+        "worker_profile": {
+            "skill_ids": shared["skill_ids"],
+            "skills": shared["skills"],
+            "work_modes": worker_profile.work_modes or [],
+            "has_location": shared["has_location"],
+            "is_completed": shared["worker_completed"],
+        },
+        "portfolio_items": shared["portfolio_items"],
+        "credentials": shared["credentials"],
+        "stats": shared["stats"],
     }

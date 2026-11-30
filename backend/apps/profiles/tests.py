@@ -285,3 +285,97 @@ class MeAndProfileTests(APITestCase):
                 self.assertEqual(after_res.status_code, status.HTTP_200_OK)
                 self.assertEqual(len(after_res.data["portfolio_items"]), 1)
                 self.assertEqual(after_res.data["portfolio_items"][0]["kind"], "product")
+
+    def test_credentials_crud_and_public_worker_profile_privacy(self):
+        self._authenticate(self.user)
+        skill = SkillCategory.objects.filter(parent__isnull=False).first()
+        self.assertIsNotNone(skill)
+
+        img_io = BytesIO()
+        Image.new("RGB", (32, 32), color="purple").save(img_io, format="PNG")
+        cert_img = SimpleUploadedFile("cert.png", img_io.getvalue(), content_type="image/png")
+
+        credentials_url = reverse("me-credentials")
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                setup_res = self.client.patch(
+                    self.profile_url,
+                    {
+                        "full_name": "رضا محمدی",
+                        "national_code": "0084575948",
+                        "city": "تهران",
+                        "headline": "تکنسین برق صنعتی",
+                        "bio": "۱۰ سال سابقه نصب تابلو برق",
+                        "skill_ids": [skill.id],
+                        "work_modes": ["onsite", "remote"],
+                        "location": {"lat": 35.6892, "lng": 51.389},
+                    },
+                    format="json",
+                )
+                self.assertEqual(setup_res.status_code, status.HTTP_200_OK)
+
+                exp_res = self.client.post(
+                    credentials_url,
+                    {
+                        "kind": "experience",
+                        "title": "سرپرست تیم برق",
+                        "organization": "شرکت نیرو سازه",
+                        "period": "۱۳۹۹ تا ۱۴۰۳",
+                        "description": "اجرای پروژه‌های صنعتی",
+                    },
+                    format="json",
+                )
+                self.assertEqual(exp_res.status_code, status.HTTP_201_CREATED)
+                exp_id = exp_res.data["id"]
+
+                cert_res = self.client.post(
+                    credentials_url,
+                    {
+                        "kind": "certificate",
+                        "title": "مدرک فنی‌حرفه‌ای برق",
+                        "organization": "سازمان فنی و حرفه‌ای",
+                        "period": "۱۴۰۱",
+                        "document_image": cert_img,
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(cert_res.status_code, status.HTTP_201_CREATED)
+                self.assertIsNotNone(cert_res.data["document_image"])
+
+                viewer = User.objects.create_user(
+                    username="employer_viewer",
+                    phone="09128887766",
+                    password="StrongPassword!123",
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                self._authenticate(viewer)
+
+                # Another user cannot delete worker's credential
+                forb_del = self.client.delete(
+                    reverse("me-credential-delete", args=[exp_id])
+                )
+                self.assertEqual(forb_del.status_code, status.HTTP_404_NOT_FOUND)
+
+                public_res = self.client.get(
+                    reverse("worker-public-profile", args=[self.user.id])
+                )
+                self.assertEqual(public_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(public_res.data["full_name"], "رضا محمدی")
+                self.assertEqual(public_res.data["headline"], "تکنسین برق صنعتی")
+                self.assertEqual(public_res.data["worker_profile"]["skills"][0]["parent_name"], skill.parent.name)
+                self.assertTrue(public_res.data["worker_profile"]["has_location"])
+                self.assertEqual(len(public_res.data["credentials"]), 2)
+                self.assertEqual(public_res.data["stats"]["credentials_count"], 2)
+
+                # Sensitive fields must never leak in public worker showcase
+                self.assertNotIn("phone", public_res.data)
+                self.assertNotIn("username", public_res.data)
+                self.assertNotIn("national_code", public_res.data)
+                self.assertNotIn("location", public_res.data["worker_profile"])
+
+                self._authenticate(self.user)
+                own_del = self.client.delete(
+                    reverse("me-credential-delete", args=[exp_id])
+                )
+                self.assertEqual(own_del.status_code, status.HTTP_204_NO_CONTENT)

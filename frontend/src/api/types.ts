@@ -60,6 +60,7 @@ export interface SkillCategoryChild {
   id: number;
   name: string;
   parent: number | null;
+  parent_name?: string | null;
 }
 
 export interface SkillCategoryTree {
@@ -78,7 +79,8 @@ export interface WorkerProfileData {
   skill_ids: number[];
   skills: SkillCategoryChild[];
   work_modes: WorkMode[];
-  location: GeoLocation | null;
+  location?: GeoLocation | null;
+  has_location?: boolean;
   is_completed?: boolean;
 }
 
@@ -103,9 +105,41 @@ export interface PortfolioItemCreateInput {
   price?: number | null;
 }
 
+export type WorkerCredentialKind = 'experience' | 'certificate';
+
+export interface WorkerCredential {
+  id: number;
+  kind: WorkerCredentialKind;
+  title: string;
+  organization: string;
+  period: string;
+  description: string;
+  document_image: string | null;
+  created_at: string;
+}
+
+export interface WorkerCredentialCreateInput {
+  kind: WorkerCredentialKind;
+  title: string;
+  organization?: string;
+  period?: string;
+  description?: string;
+  document_image?: File | null;
+}
+
+export interface ProfileStats {
+  completed_jobs_count: number;
+  portfolio_count: number;
+  product_count: number;
+  credentials_count: number;
+  total_views: number;
+}
+
 export interface ProfilePayload {
+  id?: number;
   username?: string;
   is_phone_verified?: boolean;
+  member_since?: string | null;
   role: UserRole | null;
   full_name: string;
   national_code: string | null;
@@ -119,6 +153,26 @@ export interface ProfilePayload {
   worker_profile?: WorkerProfileData;
   employer_profile?: EmployerProfileData;
   portfolio_items: PortfolioItem[];
+  credentials?: WorkerCredential[];
+  stats?: ProfileStats;
+}
+
+export interface PublicWorkerProfile {
+  id: number;
+  is_phone_verified: boolean;
+  member_since: string | null;
+  full_name: string;
+  city: string;
+  headline: string;
+  avatar: string | null;
+  cover_image: string | null;
+  bio: string;
+  is_completed: boolean;
+  worker_completed: boolean;
+  worker_profile: WorkerProfileData;
+  portfolio_items: PortfolioItem[];
+  credentials: WorkerCredential[];
+  stats: ProfileStats;
 }
 
 export interface ProfileUpdateInput {
@@ -177,11 +231,15 @@ export interface EmployerCandidate {
   invite_id: number;
   worker_id: number;
   full_name: string;
+  headline?: string;
   city: string;
   avatar: string | null;
   bio: string;
+  is_verified?: boolean;
   skills: { id: number; name: string }[];
   work_modes: WorkMode[];
+  portfolio_count?: number;
+  credentials_count?: number;
   status: JobInviteStatus;
   round: number;
   responded_at: string | null;

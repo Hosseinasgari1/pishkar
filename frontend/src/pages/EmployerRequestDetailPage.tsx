@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
+import { ArrowRight, BadgeCheck, CheckCircle2, Eye, RefreshCw, XCircle } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
@@ -248,7 +248,21 @@ export function EmployerRequestDetailPage() {
                             <img src={cand.avatar} alt={cand.full_name} className="avatar-sm" />
                           )}
                           <div>
-                            <strong>{cand.full_name}</strong>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <strong>{cand.full_name}</strong>
+                              {cand.is_verified && (
+                                <BadgeCheck
+                                  size={16}
+                                  style={{ color: 'var(--primary)' }}
+                                  aria-label="هویت تاییدشده"
+                                />
+                              )}
+                            </div>
+                            {cand.headline && (
+                              <div className="field-hint" style={{ fontWeight: 600 }}>
+                                {cand.headline}
+                              </div>
+                            )}
                             {cand.city && <div className="field-hint">شهر: {cand.city}</div>}
                           </div>
                         </div>
@@ -258,11 +272,39 @@ export function EmployerRequestDetailPage() {
                       {cand.bio && <p className="item-card-desc">{cand.bio}</p>}
 
                       <div className="chip-list">
+                        {cand.work_modes.includes('onsite') && (
+                          <span className="pill">حضوری</span>
+                        )}
+                        {cand.work_modes.includes('remote') && (
+                          <span className="pill">غیرحضوری</span>
+                        )}
                         {cand.skills.map((skill) => (
                           <span key={skill.id} className="pill pill-muted">
                             {skill.name}
                           </span>
                         ))}
+                      </div>
+
+                      <div className="candidate-card-footer">
+                        <div className="candidate-meta-summary">
+                          {typeof cand.credentials_count === 'number' && (
+                            <span>
+                              {cand.credentials_count.toLocaleString('fa-IR')} سابقه و مدرک
+                            </span>
+                          )}
+                          {typeof cand.portfolio_count === 'number' && (
+                            <span>• {cand.portfolio_count.toLocaleString('fa-IR')} نمونه کار</span>
+                          )}
+                        </div>
+
+                        <Link
+                          to={`/workers/${cand.worker_id}?request=${jobRequest.id}`}
+                          className="candidate-profile-link"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Eye size={14} />
+                          <span>مشاهده پروفایل کامل</span>
+                        </Link>
                       </div>
                     </label>
                   );

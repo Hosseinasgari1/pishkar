@@ -148,11 +148,15 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
     invite_id = serializers.IntegerField(source="id", read_only=True)
     worker_id = serializers.IntegerField(source="worker.id", read_only=True)
     full_name = serializers.SerializerMethodField()
+    headline = serializers.SerializerMethodField()
     city = serializers.SerializerMethodField()
     avatar = serializers.SerializerMethodField()
     bio = serializers.SerializerMethodField()
+    is_verified = serializers.SerializerMethodField()
     skills = serializers.SerializerMethodField()
     work_modes = serializers.SerializerMethodField()
+    portfolio_count = serializers.SerializerMethodField()
+    credentials_count = serializers.SerializerMethodField()
 
     class Meta:
         model = JobInvite
@@ -160,11 +164,15 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
             "invite_id",
             "worker_id",
             "full_name",
+            "headline",
             "city",
             "avatar",
             "bio",
+            "is_verified",
             "skills",
             "work_modes",
+            "portfolio_count",
+            "credentials_count",
             "status",
             "round",
             "responded_at",
@@ -173,6 +181,10 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
     def get_full_name(self, obj: JobInvite) -> str:
         profile = getattr(obj.worker, "profile", None)
         return profile.full_name if profile and profile.full_name else "نیروی کار"
+
+    def get_headline(self, obj: JobInvite) -> str:
+        profile = getattr(obj.worker, "profile", None)
+        return profile.headline if profile else ""
 
     def get_city(self, obj: JobInvite) -> str:
         profile = getattr(obj.worker, "profile", None)
@@ -189,6 +201,10 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
         profile = getattr(obj.worker, "profile", None)
         return profile.bio if profile else ""
 
+    def get_is_verified(self, obj: JobInvite) -> bool:
+        profile = getattr(obj.worker, "profile", None)
+        return bool(obj.worker.is_phone_verified and profile and profile.is_completed)
+
     def get_skills(self, obj: JobInvite) -> list[dict]:
         worker_profile = getattr(obj.worker, "worker_profile", None)
         if not worker_profile:
@@ -198,6 +214,12 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
     def get_work_modes(self, obj: JobInvite) -> list[str]:
         worker_profile = getattr(obj.worker, "worker_profile", None)
         return worker_profile.work_modes if worker_profile else []
+
+    def get_portfolio_count(self, obj: JobInvite) -> int:
+        return len(obj.worker.portfolio_items.all())
+
+    def get_credentials_count(self, obj: JobInvite) -> int:
+        return len(obj.worker.credentials.all())
 
 
 class EmployerJobRequestSerializer(serializers.ModelSerializer):

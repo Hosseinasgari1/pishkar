@@ -13,6 +13,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
 import { VerifyOtpPage } from './pages/VerifyOtpPage';
 import { WorkerInviteDetailPage } from './pages/WorkerInviteDetailPage';
+import { WorkerPublicProfilePage } from './pages/WorkerPublicProfilePage';
 
 function RootRedirect() {
   const { user, isBootstrapping, pendingPhone } = useAuth();
@@ -88,6 +89,14 @@ export function App() {
             element={
               <ProtectedRoute stage="authenticated">
                 <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/workers/:workerId"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <WorkerPublicProfilePage />
               </ProtectedRoute>
             }
           />

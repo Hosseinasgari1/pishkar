@@ -5,6 +5,7 @@ from apps.profiles.models import (
     PortfolioItem,
     Profile,
     SkillCategory,
+    WorkerCredential,
     WorkerProfile,
 )
 
@@ -41,3 +42,10 @@ class PortfolioItemAdmin(admin.ModelAdmin):
     list_display = ("id", "user", "kind", "title", "price", "views_count", "created_at")
     list_filter = ("kind",)
     search_fields = ("user__username", "title")
+
+
+@admin.register(WorkerCredential)
+class WorkerCredentialAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "kind", "title", "organization", "period", "created_at")
+    list_filter = ("kind",)
+    search_fields = ("user__username", "title", "organization")
