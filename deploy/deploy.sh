@@ -39,7 +39,7 @@ if id www-data >/dev/null 2>&1; then
 fi
 
 echo "==> [6/6] Restarting backend service..."
-if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^pishkar-backend.service"; then
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && systemctl cat pishkar-backend.service >/dev/null 2>&1; then
   if [ "$(id -u)" -eq 0 ]; then
     systemctl restart pishkar-backend
   else
