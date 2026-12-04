@@ -6,11 +6,14 @@ import {
   clearAccessToken,
   getPendingDevCode,
   getPendingPhone,
+  getRegistrationToken,
   setAccessToken,
   setPendingDevCode,
   setPendingPhone,
+  setRegistrationToken,
 } from '../api/tokenStore';
 import {
+  CompleteRegistrationPayload,
   LoginPayload,
   RegisterPayload,
   RegisterResponse,
@@ -20,19 +23,31 @@ import {
   VerifyOtpPayload,
 } from '../api/types';
 
+export type VerifyOtpResult =
+  | { nextStep: 'complete_registration'; phone: string }
+  | { nextStep: 'authenticated'; user: User };
+
 interface AuthContextValue {
   user: User | null;
   isBootstrapping: boolean;
   pendingPhone: string | null;
   devCode: string | null;
+  registrationToken: string | null;
   register: (payload: RegisterPayload) => Promise<RegisterResponse>;
-  verifyOtp: (payload: VerifyOtpPayload) => Promise<User>;
+  verifyOtp: (payload: VerifyOtpPayload) => Promise<VerifyOtpResult>;
+  completeRegistration: (
+    payload: Omit<CompleteRegistrationPayload, 'registration_token'>
+  ) => Promise<User>;
   resendOtp: (phone: string) => Promise<ResendOtpResponse>;
   login: (payload: LoginPayload) => Promise<User>;
   selectRole: (role: UserRole) => Promise<User>;
   refreshUser: () => Promise<User | null>;
   logout: () => Promise<void>;
-  setPendingVerification: (phone: string | null, code?: string | null) => void;
+  setPendingVerification: (
+    phone: string | null,
+    code?: string | null,
+    regToken?: string | null
+  ) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -42,13 +57,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [pendingPhone, setPendingPhoneState] = useState<string | null>(() => getPendingPhone());
   const [devCode, setDevCodeState] = useState<string | null>(() => getPendingDevCode());
+  const [registrationToken, setRegistrationTokenState] = useState<string | null>(() =>
+    getRegistrationToken()
+  );
 
-  const setPendingVerification = useCallback((phone: string | null, code: string | null = null) => {
-    setPendingPhoneState(phone);
-    setPendingPhone(phone);
-    setDevCodeState(code);
-    setPendingDevCode(code);
-  }, []);
+  const setPendingVerification = useCallback(
+    (phone: string | null, code: string | null = null, regToken: string | null = null) => {
+      setPendingPhoneState(phone);
+      setPendingPhone(phone);
+      setDevCodeState(code);
+      setPendingDevCode(code);
+      setRegistrationTokenState(regToken);
+      setRegistrationToken(regToken);
+    },
+    []
+  );
 
   useEffect(() => {
     registerAuthExpiredHandler(() => {
@@ -68,7 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (isMounted) {
             setUser(me);
             if (me.is_phone_verified) {
-              setPendingVerification(null, null);
+              setPendingVerification(null, null, null);
             }
           }
         }
@@ -94,27 +117,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (payload: RegisterPayload): Promise<RegisterResponse> => {
       const response = await authApi.register(payload);
-      setPendingVerification(response.phone, response.dev_code ?? null);
+      setPendingVerification(response.phone, response.dev_code ?? null, null);
       return response;
     },
     [setPendingVerification]
   );
 
   const verifyOtp = useCallback(
-    async (payload: VerifyOtpPayload): Promise<User> => {
+    async (payload: VerifyOtpPayload): Promise<VerifyOtpResult> => {
       const response = await authApi.verifyOtp(payload);
-      setAccessToken(response.access);
-      setUser(response.user);
-      setPendingVerification(null, null);
-      return response.user;
+      if (response.next_step === 'complete_registration' && response.registration_token) {
+        const verifiedPhone = response.phone || payload.phone;
+        setPendingVerification(verifiedPhone, null, response.registration_token);
+        return { nextStep: 'complete_registration', phone: verifiedPhone };
+      }
+      if (response.access && response.user) {
+        setAccessToken(response.access);
+        setUser(response.user);
+        setPendingVerification(null, null, null);
+        return { nextStep: 'authenticated', user: response.user };
+      }
+      throw new Error('پاسخ نامعتبر از سرور تایید کد.');
     },
     [setPendingVerification]
+  );
+
+  const completeRegistration = useCallback(
+    async (payload: Omit<CompleteRegistrationPayload, 'registration_token'>): Promise<User> => {
+      const token = registrationToken || getRegistrationToken();
+      if (!token) {
+        throw new Error('توکن تایید شماره موبایل یافت نشد. لطفاً دوباره ثبت‌نام کنید.');
+      }
+      const response = await authApi.completeRegistration({
+        ...payload,
+        registration_token: token,
+      });
+      setAccessToken(response.access);
+      setUser(response.user);
+      setPendingVerification(null, null, null);
+      return response.user;
+    },
+    [registrationToken, setPendingVerification]
   );
 
   const resendOtp = useCallback(
     async (phone: string): Promise<ResendOtpResponse> => {
       const response = await authApi.resendOtp(phone);
-      setPendingVerification(phone, response.dev_code ?? null);
+      setPendingVerification(phone, response.dev_code ?? null, null);
       return response;
     },
     [setPendingVerification]
@@ -125,7 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await authApi.login(payload);
       setAccessToken(response.access);
       setUser(response.user);
-      setPendingVerification(null, null);
+      setPendingVerification(null, null, null);
       return response.user;
     },
     [setPendingVerification]
@@ -149,7 +198,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       clearAccessToken();
       setUser(null);
-      setPendingVerification(null, null);
+      setPendingVerification(null, null, null);
     }
   }, [setPendingVerification]);
 
@@ -160,8 +209,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isBootstrapping,
         pendingPhone,
         devCode,
+        registrationToken,
         register,
         verifyOtp,
+        completeRegistration,
         resendOtp,
         login,
         selectRole,
@@ -178,7 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) {
-    throw new Error('useAuth must be used within AuthProvider');
+    throw new Error('useAuth must be used inside AuthProvider');
   }
   return ctx;
 }

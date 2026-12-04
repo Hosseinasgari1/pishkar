@@ -5,6 +5,7 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.core import signing
 from django.db import transaction
 from django.utils import timezone
 
@@ -42,6 +43,25 @@ class OTPDispatchResult:
     code: str
     expires_in: int
     resend_after: int
+
+
+_REGISTRATION_SIGNER = signing.TimestampSigner(salt="pishkar-register-v1")
+
+
+def create_registration_token(phone: str) -> str:
+    """Create a short-lived signed token proving OTP ownership of `phone`."""
+    return _REGISTRATION_SIGNER.sign(phone)
+
+
+def verify_registration_token(token: str) -> str:
+    """Validate signed registration token and return the verified normalized phone."""
+    max_age = int(getattr(settings, "REGISTRATION_TOKEN_TTL_SECONDS", 900))
+    try:
+        return _REGISTRATION_SIGNER.unsign(token, max_age=max_age)
+    except signing.SignatureExpired as exc:
+        raise OTPExpiredError("مهلت تکمیل ثبت‌نام به پایان رسیده است. لطفاً دوباره شماره خود را تایید کنید.") from exc
+    except signing.BadSignature as exc:
+        raise OTPInvalidError("توکن ثبت‌نام نامعتبر است.") from exc
 
 
 def generate_otp_code(length: int = 6) -> str:

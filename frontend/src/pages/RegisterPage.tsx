@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Phone } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
@@ -7,10 +8,7 @@ import { AuthLayout } from '../components/AuthLayout';
 import { normalizeIranianPhoneClient } from '../components/validation';
 
 interface RegisterFormValues {
-  username: string;
   phone: string;
-  password: string;
-  confirmPassword: string;
 }
 
 export function RegisterPage() {
@@ -21,13 +19,10 @@ export function RegisterPage() {
   const {
     register,
     handleSubmit,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     mode: 'onTouched',
   });
-
-  const passwordValue = watch('password');
 
   async function onSubmit(values: RegisterFormValues) {
     setServerError(null);
@@ -38,21 +33,18 @@ export function RegisterPage() {
     }
 
     try {
-      await registerAccount({
-        username: values.username.trim(),
-        password: values.password,
-        phone: normalizedPhone,
-      });
+      await registerAccount({ phone: normalizedPhone });
       navigate('/verify', { replace: true });
     } catch (err) {
-      setServerError(extractApiErrorMessage(err, 'خطا در ثبت‌نام. لطفاً دوباره تلاش کنید.'));
+      setServerError(extractApiErrorMessage(err, 'خطا در ارسال کد تایید. لطفاً دوباره تلاش کنید.'));
     }
   }
 
   return (
     <AuthLayout
-      title="ایجاد حساب کاربری"
-      subtitle="برای شروع، اطلاعات حساب و شماره موبایل خود را وارد کنید."
+      step={1}
+      title="ثبت‌نام در پیشکار"
+      subtitle="شماره موبایل خود را وارد کنید تا کد تایید پیامک شود. نام کاربری شما کد یا شناسه ملی خواهد بود."
     >
       {serverError && (
         <div className="alert alert-error" role="alert">
@@ -62,34 +54,18 @@ export function RegisterPage() {
 
       <form className="form-stack" onSubmit={handleSubmit(onSubmit)} noValidate>
         <div className="field">
-          <label className="field-label" htmlFor="register-username">
-            نام کاربری
-          </label>
-          <input
-            id="register-username"
-            type="text"
-            autoComplete="username"
-            placeholder="مثلاً ali_rezaei"
-            className={`input input-ltr ${errors.username ? 'input--error' : ''}`}
-            {...register('username', {
-              required: 'نام کاربری الزامی است.',
-              minLength: { value: 3, message: 'نام کاربری باید حداقل ۳ کاراکتر باشد.' },
-              pattern: {
-                value: /^[A-Za-z0-9_.-]+$/,
-                message: 'فقط حروف انگلیسی، اعداد، نقطه، خط تیره و زیرخط مجاز است.',
-              },
-            })}
-          />
-          {errors.username && <span className="field-error">{errors.username.message}</span>}
-        </div>
-
-        <div className="field">
-          <label className="field-label" htmlFor="register-phone">
-            شماره موبایل
+          <label
+            className="field-label"
+            htmlFor="register-phone"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+          >
+            <Phone size={15} color="var(--primary)" />
+            <span>شماره موبایل *</span>
           </label>
           <input
             id="register-phone"
             type="tel"
+            inputMode="tel"
             autoComplete="tel"
             placeholder="09123456789"
             className={`input input-ltr ${errors.phone ? 'input--error' : ''}`}
@@ -103,46 +79,13 @@ export function RegisterPage() {
           {errors.phone && <span className="field-error">{errors.phone.message}</span>}
         </div>
 
-        <div className="field">
-          <label className="field-label" htmlFor="register-password">
-            رمز عبور
-          </label>
-          <input
-            id="register-password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="حداقل ۸ کاراکتر"
-            className={`input input-ltr ${errors.password ? 'input--error' : ''}`}
-            {...register('password', {
-              required: 'رمز عبور الزامی است.',
-              minLength: { value: 8, message: 'رمز عبور باید حداقل ۸ کاراکتر باشد.' },
-            })}
-          />
-          {errors.password && <span className="field-error">{errors.password.message}</span>}
-        </div>
-
-        <div className="field">
-          <label className="field-label" htmlFor="register-confirm-password">
-            تکرار رمز عبور
-          </label>
-          <input
-            id="register-confirm-password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="تکرار رمز عبور"
-            className={`input input-ltr ${errors.confirmPassword ? 'input--error' : ''}`}
-            {...register('confirmPassword', {
-              required: 'تکرار رمز عبور الزامی است.',
-              validate: (val) => val === passwordValue || 'رمز عبور و تکرار آن یکسان نیستند.',
-            })}
-          />
-          {errors.confirmPassword && (
-            <span className="field-error">{errors.confirmPassword.message}</span>
-          )}
-        </div>
+        <p className="field-hint" style={{ margin: 0 }}>
+          توجه: شماره موبایل واردشده باید در سامانه ملی به نام کد ملی (حقیقی) یا شناسه ملی شرکت
+          (حقوقی) شما ثبت شده باشد.
+        </p>
 
         <button type="submit" className="btn-primary btn-full" disabled={isSubmitting}>
-          {isSubmitting ? 'در حال ثبت‌نام...' : 'ثبت‌نام و دریافت کد تایید'}
+          {isSubmitting ? 'در حال ارسال کد تایید...' : 'دریافت کد تایید'}
         </button>
       </form>
 

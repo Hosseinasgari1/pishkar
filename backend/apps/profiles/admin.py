@@ -20,9 +20,17 @@ class SkillCategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "full_name", "national_code", "city", "is_completed")
-    list_filter = ("is_completed", "city")
-    search_fields = ("user__username", "full_name", "national_code", "city")
+    list_display = (
+        "user",
+        "person_type",
+        "full_name",
+        "national_code",
+        "legal_national_id",
+        "city",
+        "is_completed",
+    )
+    list_filter = ("person_type", "is_completed", "city")
+    search_fields = ("user__username", "full_name", "national_code", "legal_national_id", "city")
 
 
 @admin.register(WorkerProfile)

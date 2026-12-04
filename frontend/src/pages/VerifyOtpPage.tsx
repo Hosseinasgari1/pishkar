@@ -53,8 +53,12 @@ export function VerifyOtpPage() {
     const cleanedCode = toAsciiDigits(values.code).trim();
 
     try {
-      const verifiedUser = await verifyOtp({ phone: targetPhone, code: cleanedCode });
-      navigate(getNextRequiredRoute(verifiedUser, null), { replace: true });
+      const result = await verifyOtp({ phone: targetPhone, code: cleanedCode });
+      if (result.nextStep === 'complete_registration') {
+        navigate('/register/identity', { replace: true });
+        return;
+      }
+      navigate(getNextRequiredRoute(result.user, null, null), { replace: true });
     } catch (err) {
       setServerError(extractApiErrorMessage(err, 'کد تایید نامعتبر یا منقضی است.'));
     }
@@ -153,7 +157,7 @@ export function VerifyOtpPage() {
         <Link
           to="/register"
           onClick={() => {
-            setPendingVerification(null, null);
+            setPendingVerification(null, null, null);
           }}
         >
           تغییر شماره موبایل یا بازگشت به ثبت‌نام

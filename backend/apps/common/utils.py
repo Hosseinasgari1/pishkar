@@ -4,6 +4,14 @@ from django.core.exceptions import ValidationError
 
 _DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _IRAN_PHONE_RE = re.compile(r"^09\d{9}$")
+_NATIONAL_CODE_RE = re.compile(r"^\d{10}$")
+_LEGAL_ID_RE = re.compile(r"^\d{11}$")
+_LEGAL_ID_WEIGHTS = (29, 27, 23, 19, 17, 29, 27, 23, 19, 17)
+
+
+def normalize_digits(raw: str) -> str:
+    """Convert Persian and Arabic digits to ASCII digits and strip outer whitespace."""
+    return str(raw).translate(_DIGIT_TRANSLATION).strip()
 
 
 def normalize_iranian_phone(raw_phone: str) -> str:
@@ -11,7 +19,7 @@ def normalize_iranian_phone(raw_phone: str) -> str:
     if not isinstance(raw_phone, str):
         raise ValueError("شماره موبایل معتبر نیست.")
 
-    cleaned = raw_phone.translate(_DIGIT_TRANSLATION).strip()
+    cleaned = normalize_digits(raw_phone)
     cleaned = re.sub(r"[\s\-().]+", "", cleaned)
 
     if cleaned.startswith("+98"):
@@ -37,15 +45,12 @@ def validate_iranian_phone(value: str) -> str:
         raise ValidationError(str(exc)) from exc
 
 
-_NATIONAL_CODE_RE = re.compile(r"^\d{10}$")
-
-
 def normalize_iranian_national_code(raw_code: str) -> str:
     """Normalize and validate a 10-digit Iranian national code (کد ملی)."""
     if not isinstance(raw_code, str):
         raise ValueError("کد ملی معتبر نیست.")
 
-    cleaned = raw_code.translate(_DIGIT_TRANSLATION).strip()
+    cleaned = normalize_digits(raw_code)
     cleaned = re.sub(r"[\s\-]+", "", cleaned)
 
     if not _NATIONAL_CODE_RE.match(cleaned) or len(set(cleaned)) == 1:
@@ -67,5 +72,36 @@ def validate_iranian_national_code(value: str) -> str:
     """Django model/field validator for Iranian national codes."""
     try:
         return normalize_iranian_national_code(value)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+def normalize_iranian_legal_id(raw_id: str) -> str:
+    """Normalize and validate an 11-digit Iranian legal entity national ID (شناسه ملی شرکت)."""
+    if not isinstance(raw_id, str):
+        raise ValueError("شناسه ملی شرکت معتبر نیست.")
+
+    cleaned = normalize_digits(raw_id)
+    cleaned = re.sub(r"[\s\-]+", "", cleaned)
+
+    if not _LEGAL_ID_RE.match(cleaned) or len(set(cleaned)) == 1:
+        raise ValueError("شناسه ملی شرکت باید ۱۱ رقم معتبر باشد.")
+
+    digits = [int(ch) for ch in cleaned]
+    dec = digits[9] + 2
+    total = sum((digits[i] + dec) * _LEGAL_ID_WEIGHTS[i] for i in range(10))
+    remainder = total % 11
+    expected = 0 if remainder == 10 else remainder
+
+    if digits[10] != expected:
+        raise ValueError("شناسه ملی شرکت واردشده نامعتبر است.")
+
+    return cleaned
+
+
+def validate_iranian_legal_id(value: str) -> str:
+    """Django model/field validator for Iranian legal entity national IDs."""
+    try:
+        return normalize_iranian_legal_id(value)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc

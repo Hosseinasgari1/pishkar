@@ -1,4 +1,5 @@
 export type UserRole = 'employer' | 'worker';
+export type PersonType = 'natural' | 'legal';
 export type WorkMode = 'onsite' | 'remote';
 
 export interface User {
@@ -7,6 +8,9 @@ export interface User {
   phone: string;
   is_phone_verified: boolean;
   role: UserRole | null;
+  person_type?: PersonType;
+  national_code?: string | null;
+  legal_national_id?: string | null;
   profile_completed: boolean;
   worker_profile_completed: boolean;
   first_name?: string;
@@ -15,8 +19,6 @@ export interface User {
 }
 
 export interface RegisterPayload {
-  username: string;
-  password: string;
   phone: string;
 }
 
@@ -34,6 +36,22 @@ export interface VerifyOtpPayload {
 }
 
 export interface VerifyOtpResponse {
+  detail: string;
+  phone?: string;
+  next_step?: 'complete_registration';
+  registration_token?: string;
+  access?: string;
+  user?: User;
+}
+
+export interface CompleteRegistrationPayload {
+  registration_token: string;
+  person_type: PersonType;
+  national_id: string;
+  password: string;
+}
+
+export interface CompleteRegistrationResponse {
   detail: string;
   access: string;
   user: User;
@@ -141,8 +159,10 @@ export interface ProfilePayload {
   is_phone_verified?: boolean;
   member_since?: string | null;
   role: UserRole | null;
+  person_type?: PersonType;
   full_name: string;
   national_code: string | null;
+  legal_national_id?: string | null;
   city: string;
   headline: string;
   avatar: string | null;
@@ -219,6 +239,7 @@ export interface UnifiedExploreResponse {
 export interface ProfileUpdateInput {
   full_name?: string;
   national_code?: string;
+  legal_national_id?: string;
   city?: string;
   headline?: string;
   bio?: string;

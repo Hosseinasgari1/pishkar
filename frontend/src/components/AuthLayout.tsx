@@ -6,13 +6,14 @@ interface AuthLayoutProps {
   title: string;
   subtitle?: string;
   wide?: boolean;
-  step?: 1 | 2;
+  step?: 1 | 2 | 3;
   children: React.ReactNode;
 }
 
 const STEPS = [
   { num: 1, label: 'تایید موبایل' },
-  { num: 2, label: 'تکمیل پروفایل پایه' },
+  { num: 2, label: 'احراز هویت و رمز' },
+  { num: 3, label: 'تکمیل پروفایل' },
 ] as const;
 
 export function AuthLayout({ title, subtitle, wide = false, step, children }: AuthLayoutProps) {
@@ -48,7 +49,7 @@ export function AuthLayout({ title, subtitle, wide = false, step, children }: Au
         {step && (
           <nav
             className="stepper"
-            style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}
+            style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}
             aria-label="مراحل راه‌اندازی حساب"
           >
             {STEPS.map((item) => {

@@ -21,6 +21,8 @@ const PERSIAN_ARABIC_DIGITS: Record<string, string> = {
   '٩': '9',
 };
 
+const LEGAL_ID_WEIGHTS = [29, 27, 23, 19, 17, 29, 27, 23, 19, 17];
+
 export function toAsciiDigits(input: string): string {
   return input.replace(/[۰-۹٠-٩]/g, (ch) => PERSIAN_ARABIC_DIGITS[ch] ?? ch);
 }
@@ -56,4 +58,23 @@ export function normalizeIranianNationalCodeClient(raw: string): string | null {
   const remainder = sum % 11;
   const expected = remainder < 2 ? remainder : 11 - remainder;
   return check === expected ? cleaned : null;
+}
+
+export function normalizeIranianLegalIdClient(raw: string): string | null {
+  const cleaned = toAsciiDigits(raw).trim().replace(/[\s\-]+/g, '');
+  if (!/^\d{11}$/.test(cleaned)) {
+    return null;
+  }
+  if (/^(\d)\1{10}$/.test(cleaned)) {
+    return null;
+  }
+  const digits = cleaned.split('').map(Number);
+  const dec = digits[9] + 2;
+  let sum = 0;
+  for (let i = 0; i < 10; i += 1) {
+    sum += (digits[i] + dec) * LEGAL_ID_WEIGHTS[i];
+  }
+  const remainder = sum % 11;
+  const expected = remainder === 10 ? 0 : remainder;
+  return digits[10] === expected ? cleaned : null;
 }

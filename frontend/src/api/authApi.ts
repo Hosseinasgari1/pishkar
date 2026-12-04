@@ -1,5 +1,7 @@
 import { apiClient, refreshAccessToken } from './client';
 import {
+  CompleteRegistrationPayload,
+  CompleteRegistrationResponse,
   LoginPayload,
   LoginResponse,
   RegisterPayload,
@@ -17,6 +19,16 @@ export const authApi = {
 
   async verifyOtp(payload: VerifyOtpPayload): Promise<VerifyOtpResponse> {
     const { data } = await apiClient.post<VerifyOtpResponse>('/auth/verify-otp/', payload);
+    return data;
+  },
+
+  async completeRegistration(
+    payload: CompleteRegistrationPayload
+  ): Promise<CompleteRegistrationResponse> {
+    const { data } = await apiClient.post<CompleteRegistrationResponse>(
+      '/auth/complete-registration/',
+      payload
+    );
     return data;
   },
 

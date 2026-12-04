@@ -185,6 +185,9 @@ class MeProfileView(APIView):
         merged_data = {
             "full_name": normalized_data.get("full_name", profile.full_name),
             "national_code": normalized_data.get("national_code", profile.national_code),
+            "legal_national_id": normalized_data.get(
+                "legal_national_id", profile.legal_national_id
+            ),
             "city": normalized_data.get("city", profile.city),
             "headline": normalized_data.get("headline", profile.headline),
             "bio": normalized_data.get("bio", profile.bio),
@@ -230,6 +233,8 @@ class MeProfileView(APIView):
             profile.full_name = validated["full_name"]
             if "national_code" in validated and validated["national_code"] is not None:
                 profile.national_code = validated["national_code"]
+            if "legal_national_id" in validated and validated["legal_national_id"] is not None:
+                profile.legal_national_id = validated["legal_national_id"]
             profile.city = validated.get("city", "")
             profile.headline = validated.get("headline", "").strip()
             profile.bio = validated.get("bio", "")

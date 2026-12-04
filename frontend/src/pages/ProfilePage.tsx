@@ -290,8 +290,9 @@ export function ProfilePage() {
       return;
     }
 
+    const isLegal = profile?.person_type === 'legal';
     const normalizedNc = normalizeDigits(values.national_code || '');
-    if (!isValidNationalCode(normalizedNc)) {
+    if (!isLegal && !isValidNationalCode(normalizedNc)) {
       setSaveError('کد ملی باید ۱۰ رقم معتبر باشد.');
       return;
     }
@@ -299,7 +300,7 @@ export function ProfilePage() {
     try {
       const updated = await profileApi.updateProfile({
         full_name: values.full_name.trim(),
-        national_code: normalizedNc,
+        ...(isLegal ? {} : { national_code: normalizedNc }),
         headline: values.headline.trim(),
         city: values.city.trim(),
         bio: values.bio.trim(),
@@ -690,16 +691,27 @@ export function ProfilePage() {
                 <div className="form-grid-2">
                   <div className="field">
                     <label className="field-label" htmlFor="prof-national-code">
-                      کد ملی *
+                      {profile?.person_type === 'legal' ? 'شناسه ملی شرکت' : 'کد ملی *'}
                     </label>
-                    <input
-                      id="prof-national-code"
-                      dir="ltr"
-                      maxLength={10}
-                      className="input"
-                      placeholder="10 رقم"
-                      {...register('national_code', { required: 'کد ملی الزامی است.' })}
-                    />
+                    {profile?.person_type === 'legal' ? (
+                      <input
+                        id="prof-national-code"
+                        dir="ltr"
+                        readOnly
+                        value={profile.legal_national_id || ''}
+                        className="input"
+                        style={{ background: '#f8fafc', color: '#475569' }}
+                      />
+                    ) : (
+                      <input
+                        id="prof-national-code"
+                        dir="ltr"
+                        maxLength={10}
+                        className="input"
+                        placeholder="10 رقم"
+                        {...register('national_code', { required: 'کد ملی الزامی است.' })}
+                      />
+                    )}
                   </div>
 
                   <div className="field">

@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from rest_framework import serializers
 
 from apps.accounts.models import User
-from apps.common.utils import normalize_iranian_national_code
+from apps.common.utils import normalize_iranian_legal_id, normalize_iranian_national_code
 from apps.profiles.models import (
     EmployerProfile,
     PortfolioItem,
@@ -42,6 +42,7 @@ class RoleSelectSerializer(serializers.Serializer):
 class ProfileUpdateSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=150)
     national_code = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    legal_national_id = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     city = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
     headline = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     bio = serializers.CharField(required=False, allow_blank=True, default="")
@@ -93,6 +94,25 @@ class ProfileUpdateSerializer(serializers.Serializer):
             raise serializers.ValidationError("این کد ملی قبلاً در سامانه ثبت شده است.")
         return normalized
 
+    def validate_legal_national_id(self, value):
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        if not cleaned:
+            return None
+        try:
+            normalized = normalize_iranian_legal_id(cleaned)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+        user = self.context.get("user")
+        dup_qs = Profile.objects.filter(legal_national_id=normalized)
+        if user is not None:
+            dup_qs = dup_qs.exclude(user=user)
+        if dup_qs.exists():
+            raise serializers.ValidationError("این شناسه ملی شرکت قبلاً در سامانه ثبت شده است.")
+        return normalized
+
     def validate_city(self, value: str) -> str:
         return value.strip()
 
@@ -121,10 +141,16 @@ class ProfileUpdateSerializer(serializers.Serializer):
         update_worker: bool = bool(self.context.get("update_worker", False))
         profile: Profile | None = self.context.get("profile")
 
-        if profile is not None and not profile.is_completed and not attrs.get("national_code"):
-            raise serializers.ValidationError(
-                {"national_code": "وارد کردن کد ملی ۱۰ رقمی الزامی است."}
-            )
+        if profile is not None and not profile.is_completed:
+            if profile.person_type == Profile.PersonType.LEGAL:
+                if not (attrs.get("legal_national_id") or profile.legal_national_id):
+                    raise serializers.ValidationError(
+                        {"legal_national_id": "وارد کردن شناسه ملی ۱۱ رقمی شرکت الزامی است."}
+                    )
+            elif not (attrs.get("national_code") or profile.national_code):
+                raise serializers.ValidationError(
+                    {"national_code": "وارد کردن کد ملی ۱۰ رقمی الزامی است."}
+                )
 
         if update_worker:
             skill_ids = attrs.get("skill_ids", [])
@@ -301,7 +327,9 @@ def build_profile_payload(user: User, request=None) -> dict:
         "is_phone_verified": user.is_phone_verified,
         "member_since": user.date_joined.isoformat() if user.date_joined else None,
         "full_name": profile.full_name,
+        "person_type": profile.person_type,
         "national_code": profile.national_code,
+        "legal_national_id": profile.legal_national_id,
         "city": profile.city,
         "headline": profile.headline,
         "avatar": _abs_media_url(profile.avatar, request),

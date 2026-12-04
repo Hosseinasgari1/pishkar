@@ -9,7 +9,14 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import PhoneOTP, User
+from apps.common.national_registry import (
+    MockNationalIdentityBackend,
+    NationalIdentityBackend,
+    NationalVerificationResult,
+    get_national_identity_backend,
+)
 from apps.common.sms import ConsoleSmsBackend, SmsBackend, get_sms_backend
+from apps.profiles.models import Profile
 
 
 class DummySmsBackend(SmsBackend):
@@ -17,6 +24,24 @@ class DummySmsBackend(SmsBackend):
 
     def send_otp(self, phone: str, code: str, purpose: str) -> None:
         self.__class__.sent_messages.append((phone, code, purpose))
+
+
+class StrictTestRegistryBackend(NationalIdentityBackend):
+    allowed_pairs: set[tuple[str, str, str]] = set()
+
+    def verify_phone_ownership(
+        self,
+        *,
+        phone: str,
+        person_type: str,
+        national_id: str,
+    ) -> NationalVerificationResult:
+        if (phone, person_type, national_id) in self.allowed_pairs:
+            return NationalVerificationResult(verified=True)
+        return NationalVerificationResult(
+            verified=False,
+            detail="شماره موبایل واردشده در سامانه ملی متعلق به این شناسه نیست.",
+        )
 
 
 class SmsBackendTests(APITestCase):
@@ -36,26 +61,28 @@ class SmsBackendTests(APITestCase):
         backend.send_otp("09123456789", "654321", "register")
         self.assertEqual(DummySmsBackend.sent_messages, [("09123456789", "654321", "register")])
 
+    @override_settings(NATIONAL_IDENTITY_BACKEND="mock")
+    def test_mock_national_identity_backend_is_default(self):
+        backend = get_national_identity_backend()
+        self.assertIsInstance(backend, MockNationalIdentityBackend)
+
 
 class AuthAndOTPTests(APITestCase):
     def setUp(self):
         cache.clear()
         self.register_url = reverse("auth-register")
         self.verify_url = reverse("auth-verify-otp")
+        self.complete_url = reverse("auth-complete-registration")
         self.resend_url = reverse("auth-resend-otp")
         self.login_url = reverse("auth-login")
         self.refresh_url = reverse("auth-token-refresh")
         self.logout_url = reverse("auth-logout")
 
     @override_settings(DEBUG=True, SMS_BACKEND="console")
-    def test_register_success_normalizes_phone_hashes_otp_and_returns_dev_code(self):
+    def test_register_step1_normalizes_phone_hashes_otp_and_returns_dev_code(self):
         res = self.client.post(
             self.register_url,
-            {
-                "username": "ali_worker",
-                "password": "StrongPassword!123",
-                "phone": "+98 912-345-6789",
-            },
+            {"phone": "+98 912-345-6789"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
@@ -64,11 +91,8 @@ class AuthAndOTPTests(APITestCase):
         dev_code = res.data["dev_code"]
         self.assertRegex(dev_code, r"^\d{6}$")
 
-        user = User.objects.get(username="ali_worker")
-        self.assertEqual(user.phone, "09123456789")
-        self.assertFalse(user.is_active)
-        self.assertFalse(user.is_phone_verified)
-        self.assertIsNone(user.role)
+        # User is not created until identity + password are verified in step 3
+        self.assertFalse(User.objects.filter(phone="09123456789").exists())
 
         otp = PhoneOTP.objects.get(phone="09123456789")
         self.assertNotEqual(otp.code_hash, dev_code)
@@ -76,51 +100,32 @@ class AuthAndOTPTests(APITestCase):
         self.assertIsNone(otp.consumed_at)
 
     @override_settings(DEBUG=True, SMS_BACKEND="console")
-    def test_register_duplicate_username_and_phone_use_uniform_anti_enumeration_error(self):
+    def test_register_duplicate_phone_returns_conflict_error(self):
         User.objects.create_user(
-            username="existing_user",
+            username="0084575948",
             phone="09121112233",
             password="StrongPassword!123",
+            is_active=True,
+            is_phone_verified=True,
         )
 
-        dup_username_res = self.client.post(
-            self.register_url,
-            {
-                "username": "existing_user",
-                "password": "StrongPassword!123",
-                "phone": "09129998877",
-            },
-            format="json",
-        )
         dup_phone_res = self.client.post(
             self.register_url,
-            {
-                "username": "brand_new_user",
-                "password": "StrongPassword!123",
-                "phone": "۰۹۱۲۱۱۱۲۲۳۳",
-            },
+            {"phone": "۰۹۱۲۱۱۱۲۲۳۳"},
             format="json",
         )
-
-        self.assertEqual(dup_username_res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(dup_phone_res.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(dup_username_res.data["detail"], dup_phone_res.data["detail"])
 
     @override_settings(DEBUG=False, SMS_BACKEND="console")
     def test_dev_code_is_never_returned_when_debug_is_false(self):
         res = self.client.post(
             self.register_url,
-            {
-                "username": "prod_user",
-                "password": "StrongPassword!123",
-                "phone": "09120001122",
-            },
+            {"phone": "09120001122"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertNotIn("dev_code", res.data)
 
-        # Move OTP creation back so resend passes cooldown check
         PhoneOTP.objects.filter(phone="09120001122").update(
             created_at=timezone.now() - timedelta(seconds=65)
         )
@@ -136,11 +141,7 @@ class AuthAndOTPTests(APITestCase):
     def test_dev_code_is_returned_when_expose_test_otp_is_enabled_with_console_backend(self):
         res = self.client.post(
             self.register_url,
-            {
-                "username": "staging_user",
-                "password": "StrongPassword!123",
-                "phone": "09120002233",
-            },
+            {"phone": "09120002233"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
@@ -168,11 +169,7 @@ class AuthAndOTPTests(APITestCase):
         DummySmsBackend.sent_messages = []
         res = self.client.post(
             self.register_url,
-            {
-                "username": "staging_provider_user",
-                "password": "StrongPassword!123",
-                "phone": "09120004455",
-            },
+            {"phone": "09120004455"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
@@ -184,28 +181,16 @@ class AuthAndOTPTests(APITestCase):
         DummySmsBackend.sent_messages = []
         res = self.client.post(
             self.register_url,
-            {
-                "username": "provider_user",
-                "password": "StrongPassword!123",
-                "phone": "09120003344",
-            },
+            {"phone": "09120003344"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertNotIn("dev_code", res.data)
         self.assertEqual(len(DummySmsBackend.sent_messages), 1)
 
-    @override_settings(DEBUG=True, SMS_BACKEND="console")
-    def test_otp_verify_success_activates_user_returns_jwt_and_httponly_cookie(self):
-        reg = self.client.post(
-            self.register_url,
-            {
-                "username": "verify_ok",
-                "password": "StrongPassword!123",
-                "phone": "09123334455",
-            },
-            format="json",
-        )
+    @override_settings(DEBUG=True, SMS_BACKEND="console", NATIONAL_IDENTITY_BACKEND="mock")
+    def test_full_natural_registration_sets_username_to_national_code_and_logs_in(self):
+        reg = self.client.post(self.register_url, {"phone": "09123334455"}, format="json")
         code = reg.data["dev_code"]
 
         verify_res = self.client.post(
@@ -214,14 +199,8 @@ class AuthAndOTPTests(APITestCase):
             format="json",
         )
         self.assertEqual(verify_res.status_code, status.HTTP_200_OK)
-        self.assertIn("access", verify_res.data)
-        self.assertNotIn("refresh", verify_res.data)
-        self.assertTrue(verify_res.cookies["refresh_token"]["httponly"])
-        self.assertTrue(verify_res.data["user"]["is_phone_verified"])
-
-        user = User.objects.get(username="verify_ok")
-        self.assertTrue(user.is_active)
-        self.assertTrue(user.is_phone_verified)
+        self.assertEqual(verify_res.data["next_step"], "complete_registration")
+        token = verify_res.data["registration_token"]
 
         # Reusing the same OTP must fail
         reuse_res = self.client.post(
@@ -231,15 +210,145 @@ class AuthAndOTPTests(APITestCase):
         )
         self.assertEqual(reuse_res.status_code, status.HTTP_400_BAD_REQUEST)
 
+        # Complete step 3 as natural person with Persian digits
+        complete_res = self.client.post(
+            self.complete_url,
+            {
+                "registration_token": token,
+                "person_type": "natural",
+                "national_id": "۰۰۸۴۵۷۵۹۴۸",
+                "password": "StrongPassword!123",
+            },
+            format="json",
+        )
+        self.assertEqual(complete_res.status_code, status.HTTP_201_CREATED)
+        self.assertIn("access", complete_res.data)
+        self.assertTrue(complete_res.cookies["refresh_token"]["httponly"])
+        self.assertEqual(complete_res.data["user"]["username"], "0084575948")
+        self.assertEqual(complete_res.data["user"]["person_type"], "natural")
+        self.assertEqual(complete_res.data["user"]["national_code"], "0084575948")
+        self.assertIsNone(complete_res.data["user"]["legal_national_id"])
+
+        user = User.objects.get(username="0084575948")
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.is_phone_verified)
+        self.assertEqual(user.profile.person_type, Profile.PersonType.NATURAL)
+        self.assertEqual(user.profile.national_code, "0084575948")
+
+        # User can log in using Persian digits of national_code as username
+        login_res = self.client.post(
+            self.login_url,
+            {"username": "۰۰۸۴۵۷۵۹۴۸", "password": "StrongPassword!123"},
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+
+    @override_settings(DEBUG=True, SMS_BACKEND="console", NATIONAL_IDENTITY_BACKEND="mock")
+    def test_full_legal_registration_sets_username_to_company_national_id(self):
+        reg = self.client.post(self.register_url, {"phone": "09123334466"}, format="json")
+        verify_res = self.client.post(
+            self.verify_url,
+            {"phone": "09123334466", "code": reg.data["dev_code"]},
+            format="json",
+        )
+        token = verify_res.data["registration_token"]
+
+        # Invalid 11-digit legal ID check digit must fail
+        bad_res = self.client.post(
+            self.complete_url,
+            {
+                "registration_token": token,
+                "person_type": "legal",
+                "national_id": "10100360799",
+                "password": "StrongPassword!123",
+            },
+            format="json",
+        )
+        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid 11-digit legal ID succeeds
+        ok_res = self.client.post(
+            self.complete_url,
+            {
+                "registration_token": token,
+                "person_type": "legal",
+                "national_id": "10100360794",
+                "password": "StrongPassword!123",
+            },
+            format="json",
+        )
+        self.assertEqual(ok_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(ok_res.data["user"]["username"], "10100360794")
+        self.assertEqual(ok_res.data["user"]["person_type"], "legal")
+        self.assertEqual(ok_res.data["user"]["legal_national_id"], "10100360794")
+        self.assertIsNone(ok_res.data["user"]["national_code"])
+
+    @override_settings(
+        DEBUG=True,
+        SMS_BACKEND="console",
+        NATIONAL_IDENTITY_BACKEND="apps.accounts.tests.StrictTestRegistryBackend",
+    )
+    def test_national_registry_mismatch_and_duplicate_national_id_are_rejected(self):
+        StrictTestRegistryBackend.allowed_pairs = {
+            ("09121110002", "natural", "0084575948"),
+        }
+
+        # Case 1: phone not registered under national_id in national registry
+        reg1 = self.client.post(self.register_url, {"phone": "09121110001"}, format="json")
+        v1 = self.client.post(
+            self.verify_url,
+            {"phone": "09121110001", "code": reg1.data["dev_code"]},
+            format="json",
+        )
+        mismatch = self.client.post(
+            self.complete_url,
+            {
+                "registration_token": v1.data["registration_token"],
+                "person_type": "natural",
+                "national_id": "0084575948",
+                "password": "StrongPassword!123",
+            },
+            format="json",
+        )
+        self.assertEqual(mismatch.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(phone="09121110001").exists())
+
+        # Case 2: duplicate national_code already registered in system
+        existing = User.objects.create_user(
+            username="0084575948",
+            phone="09120009988",
+            password="StrongPassword!123",
+            is_active=True,
+            is_phone_verified=True,
+        )
+        Profile.objects.update_or_create(
+            user=existing,
+            defaults={"person_type": Profile.PersonType.NATURAL, "national_code": "0084575948"},
+        )
+
+        reg2 = self.client.post(self.register_url, {"phone": "09121110002"}, format="json")
+        v2 = self.client.post(
+            self.verify_url,
+            {"phone": "09121110002", "code": reg2.data["dev_code"]},
+            format="json",
+        )
+        dup_res = self.client.post(
+            self.complete_url,
+            {
+                "registration_token": v2.data["registration_token"],
+                "person_type": "natural",
+                "national_id": "0084575948",
+                "password": "StrongPassword!123",
+            },
+            format="json",
+        )
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
     @override_settings(DEBUG=True, SMS_BACKEND="console")
     def test_otp_wrong_code_and_max_attempts(self):
         reg = self.client.post(
             self.register_url,
-            {
-                "username": "attempts_user",
-                "password": "StrongPassword!123",
-                "phone": "09124445566",
-            },
+            {"phone": "09124445566"},
             format="json",
         )
         valid_code = reg.data["dev_code"]
@@ -255,7 +364,6 @@ class AuthAndOTPTests(APITestCase):
             otp = PhoneOTP.objects.get(phone="09124445566")
             self.assertEqual(otp.attempts, i + 1)
 
-        # 6th attempt even with valid code must be rejected due to max attempts
         locked_res = self.client.post(
             self.verify_url,
             {"phone": "09124445566", "code": valid_code},
@@ -267,11 +375,7 @@ class AuthAndOTPTests(APITestCase):
     def test_otp_expired_is_rejected(self):
         reg = self.client.post(
             self.register_url,
-            {
-                "username": "expired_user",
-                "password": "StrongPassword!123",
-                "phone": "09125556677",
-            },
+            {"phone": "09125556677"},
             format="json",
         )
         code = reg.data["dev_code"]
@@ -290,11 +394,7 @@ class AuthAndOTPTests(APITestCase):
     def test_resend_otp_cooldown_and_success(self):
         reg = self.client.post(
             self.register_url,
-            {
-                "username": "resend_user",
-                "password": "StrongPassword!123",
-                "phone": "09126667788",
-            },
+            {"phone": "09126667788"},
             format="json",
         )
         first_code = reg.data["dev_code"]
@@ -318,7 +418,6 @@ class AuthAndOTPTests(APITestCase):
         self.assertEqual(later.status_code, status.HTTP_200_OK)
         second_code = later.data["dev_code"]
 
-        # Old code must no longer work; new code must succeed
         if first_code != second_code:
             old_try = self.client.post(
                 self.verify_url,
@@ -333,6 +432,7 @@ class AuthAndOTPTests(APITestCase):
             format="json",
         )
         self.assertEqual(new_try.status_code, status.HTTP_200_OK)
+        self.assertIn("registration_token", new_try.data)
 
     @override_settings(DEBUG=True, SMS_BACKEND="console")
     def test_resend_otp_anti_enumeration_for_unknown_phone(self):
@@ -377,7 +477,6 @@ class AuthAndOTPTests(APITestCase):
             is_phone_verified=False,
         )
 
-        # Unverified user with valid password gets 403 phone_not_verified
         unverified_res = self.client.post(
             self.login_url,
             {"username": "login_user", "password": "StrongPassword!123"},
@@ -386,7 +485,6 @@ class AuthAndOTPTests(APITestCase):
         self.assertEqual(unverified_res.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(unverified_res.data["code"], "phone_not_verified")
 
-        # Wrong password still returns 401
         wrong_pw_res = self.client.post(
             self.login_url,
             {"username": "login_user", "password": "WrongPassword!"},
@@ -407,12 +505,10 @@ class AuthAndOTPTests(APITestCase):
         self.assertIn("access", login_res.data)
         self.assertTrue(login_res.cookies["refresh_token"]["httponly"])
 
-        # Refresh using cookie set on APIClient
         refresh_res = self.client.post(self.refresh_url, {}, format="json")
         self.assertEqual(refresh_res.status_code, status.HTTP_200_OK)
         self.assertIn("access", refresh_res.data)
 
-        # Logout clears cookie and blacklists refresh token
         logout_res = self.client.post(self.logout_url, {}, format="json")
         self.assertEqual(logout_res.status_code, status.HTTP_200_OK)
 

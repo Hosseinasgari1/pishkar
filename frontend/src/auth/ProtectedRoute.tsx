@@ -3,10 +3,15 @@ import { Navigate } from 'react-router-dom';
 import { User } from '../api/types';
 import { useAuth } from './AuthContext';
 
-export type RouteStage = 'guest' | 'verify' | 'profile' | 'authenticated';
+export type RouteStage = 'guest' | 'verify' | 'complete_registration' | 'profile' | 'authenticated';
 
-export function getNextRequiredRoute(user: User | null, pendingPhone: string | null): string {
+export function getNextRequiredRoute(
+  user: User | null,
+  pendingPhone: string | null,
+  registrationToken?: string | null
+): string {
   if (!user) {
+    if (registrationToken) return '/register/identity';
     return pendingPhone ? '/verify' : '/login';
   }
   if (!user.is_phone_verified) {
@@ -25,7 +30,7 @@ export function ProtectedRoute({
   stage: RouteStage;
   children: React.ReactElement;
 }) {
-  const { user, isBootstrapping, pendingPhone } = useAuth();
+  const { user, isBootstrapping, pendingPhone, registrationToken } = useAuth();
 
   if (isBootstrapping) {
     return (
@@ -40,7 +45,7 @@ export function ProtectedRoute({
 
   if (stage === 'guest') {
     if (user) {
-      return <Navigate to={getNextRequiredRoute(user, pendingPhone)} replace />;
+      return <Navigate to={getNextRequiredRoute(user, pendingPhone, registrationToken)} replace />;
     }
     return children;
   }
@@ -50,7 +55,10 @@ export function ProtectedRoute({
       if (!user.is_phone_verified) {
         return children;
       }
-      return <Navigate to={getNextRequiredRoute(user, pendingPhone)} replace />;
+      return <Navigate to={getNextRequiredRoute(user, pendingPhone, registrationToken)} replace />;
+    }
+    if (registrationToken) {
+      return <Navigate to="/register/identity" replace />;
     }
     if (!pendingPhone) {
       return <Navigate to="/login" replace />;
@@ -58,8 +66,18 @@ export function ProtectedRoute({
     return children;
   }
 
+  if (stage === 'complete_registration') {
+    if (user) {
+      return <Navigate to={getNextRequiredRoute(user, pendingPhone, registrationToken)} replace />;
+    }
+    if (!registrationToken) {
+      return <Navigate to={pendingPhone ? '/verify' : '/register'} replace />;
+    }
+    return children;
+  }
+
   if (!user) {
-    return <Navigate to={pendingPhone ? '/verify' : '/login'} replace />;
+    return <Navigate to={getNextRequiredRoute(null, pendingPhone, registrationToken)} replace />;
   }
 
   if (!user.is_phone_verified) {

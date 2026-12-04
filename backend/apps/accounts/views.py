@@ -6,12 +6,13 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.models import PhoneOTP
 from apps.accounts.serializers import (
+    CompleteRegistrationSerializer,
     LoginSerializer,
     RegisterSerializer,
     ResendOTPSerializer,
@@ -22,10 +23,13 @@ from apps.accounts.services import (
     OTPExpiredError,
     OTPInvalidError,
     OTPMaxAttemptsError,
+    create_registration_token,
     issue_otp,
     should_expose_dev_code,
     verify_otp,
+    verify_registration_token,
 )
+from apps.common.national_registry import get_national_identity_backend
 from apps.common.throttling import PhoneOTPRateThrottle
 from apps.profiles.models import Profile, WorkerProfile
 
@@ -38,7 +42,7 @@ GENERIC_RESEND_MSG = "در صورت معتبر بودن درخواست، کد ت
 
 
 def build_user_payload(user: User) -> dict:
-    """Serialize core authenticated user fields including profile and worker readiness."""
+    """Serialize core authenticated user fields including profile and identity type."""
     profile, _ = Profile.objects.get_or_create(user=user)
     worker_profile = WorkerProfile.objects.filter(user=user).first()
     worker_completed = bool(
@@ -52,6 +56,9 @@ def build_user_payload(user: User) -> dict:
         "phone": user.phone,
         "is_phone_verified": user.is_phone_verified,
         "role": user.role,
+        "person_type": profile.person_type,
+        "national_code": profile.national_code,
+        "legal_national_id": profile.legal_national_id,
         "profile_completed": profile.is_completed,
         "worker_profile_completed": worker_completed,
     }
@@ -79,6 +86,8 @@ def clear_refresh_cookie(response: Response) -> None:
 
 
 class RegisterView(APIView):
+    """Step 1: Accept Iranian mobile phone and send OTP before identity/password setup."""
+
     permission_classes = [AllowAny]
     authentication_classes = []
     throttle_classes = [PhoneOTPRateThrottle]
@@ -87,45 +96,23 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        username = serializer.validated_data["username"]
-        password = serializer.validated_data["password"]
         phone = serializer.validated_data["phone"]
 
-        # Unified anti-enumeration error if either username or phone already exists.
-        if (
-            User.objects.filter(username__iexact=username).exists()
-            or User.objects.filter(phone=phone).exists()
-        ):
-            return Response(
-                {"detail": GENERIC_REGISTER_CONFLICT_MSG},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            with transaction.atomic():
-                user = User.objects.create_user(
-                    username=username,
-                    phone=phone,
-                    password=password,
-                    is_active=False,
-                    is_phone_verified=False,
-                    role=None,
-                )
-        except IntegrityError:
+        if User.objects.filter(phone=phone).exists():
             return Response(
                 {"detail": GENERIC_REGISTER_CONFLICT_MSG},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         dispatch = issue_otp(
-            phone=user.phone,
+            phone=phone,
             purpose=PhoneOTP.Purpose.REGISTER,
             enforce_cooldown=False,
         )
 
         payload = {
-            "detail": "حساب کاربری ایجاد شد. کد تایید به شماره موبایل شما ارسال شد.",
-            "phone": user.phone,
+            "detail": "کد تایید به شماره موبایل شما ارسال شد.",
+            "phone": phone,
             "expires_in": dispatch.expires_in,
             "resend_after": dispatch.resend_after,
         }
@@ -136,6 +123,8 @@ class RegisterView(APIView):
 
 
 class VerifyOTPView(APIView):
+    """Step 2: Verify OTP and issue signed registration token (or activate legacy unverified user)."""
+
     permission_classes = [AllowAny]
     authentication_classes = []
 
@@ -147,7 +136,7 @@ class VerifyOTPView(APIView):
         code = serializer.validated_data["code"]
 
         user = User.objects.filter(phone=phone).first()
-        if user is None or user.is_phone_verified:
+        if user is not None and user.is_phone_verified:
             return Response(
                 {"detail": "کد تایید نامعتبر یا منقضی است."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -166,20 +155,134 @@ class VerifyOTPView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user.is_active = True
-        user.is_phone_verified = True
-        user.save(update_fields=["is_active", "is_phone_verified"])
+        # Backwards compatibility for pre-existing unverified users
+        if user is not None:
+            user.is_active = True
+            user.is_phone_verified = True
+            user.save(update_fields=["is_active", "is_phone_verified"])
+
+            refresh = RefreshToken.for_user(user)
+            update_last_login(None, user)
+
+            response = Response(
+                {
+                    "detail": "شماره موبایل با موفقیت تایید شد.",
+                    "access": str(refresh.access_token),
+                    "user": build_user_payload(user),
+                },
+                status=status.HTTP_200_OK,
+            )
+            set_refresh_cookie(response, str(refresh))
+            return response
+
+        registration_token = create_registration_token(phone)
+        return Response(
+            {
+                "detail": "شماره موبایل تایید شد. اکنون نوع شخص، شناسه و رمز عبور خود را وارد کنید.",
+                "phone": phone,
+                "next_step": "complete_registration",
+                "registration_token": registration_token,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CompleteRegistrationView(APIView):
+    """Step 3: Verify natural/legal national ID ownership & uniqueness, set password, create user."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        serializer = CompleteRegistrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        token = serializer.validated_data["registration_token"]
+        person_type = serializer.validated_data["person_type"]
+        national_id = serializer.validated_data["national_id"]
+        password = serializer.validated_data["password"]
+
+        try:
+            phone = verify_registration_token(token)
+        except (OTPInvalidError, OTPExpiredError) as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Verify phone ownership in national registry (Shahkar / Legal registry backend)
+        registry_check = get_national_identity_backend().verify_phone_ownership(
+            phone=phone,
+            person_type=person_type,
+            national_id=national_id,
+        )
+        if not registry_check.verified:
+            return Response(
+                {
+                    "detail": registry_check.detail
+                    or "شماره موبایل واردشده با کد یا شناسه ملی در سامانه ملی مطابقت ندارد.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Reject duplicate phone, username, national_code, or legal_national_id
+        if User.objects.filter(phone=phone).exists():
+            return Response(
+                {"detail": GENERIC_REGISTER_CONFLICT_MSG},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        is_duplicate_id = User.objects.filter(username__iexact=national_id).exists() or (
+            Profile.objects.filter(legal_national_id=national_id).exists()
+            if person_type == Profile.PersonType.LEGAL
+            else Profile.objects.filter(national_code=national_id).exists()
+        )
+        if is_duplicate_id:
+            dup_msg = (
+                "این شناسه ملی شرکت قبلاً در سیستم ثبت شده است."
+                if person_type == Profile.PersonType.LEGAL
+                else "این کد ملی قبلاً در سیستم ثبت شده است."
+            )
+            return Response(
+                {"detail": dup_msg},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    username=national_id,
+                    phone=phone,
+                    password=password,
+                    is_active=True,
+                    is_phone_verified=True,
+                    role=None,
+                )
+                profile, _ = Profile.objects.get_or_create(user=user)
+                profile.person_type = person_type
+                if person_type == Profile.PersonType.LEGAL:
+                    profile.legal_national_id = national_id
+                    profile.national_code = None
+                else:
+                    profile.national_code = national_id
+                    profile.legal_national_id = None
+                profile.save()
+        except IntegrityError:
+            return Response(
+                {"detail": GENERIC_REGISTER_CONFLICT_MSG},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         refresh = RefreshToken.for_user(user)
         update_last_login(None, user)
 
         response = Response(
             {
-                "detail": "شماره موبایل با موفقیت تایید شد.",
+                "detail": "ثبت‌نام با موفقیت تکمیل شد.",
                 "access": str(refresh.access_token),
                 "user": build_user_payload(user),
             },
-            status=status.HTTP_200_OK,
+            status=status.HTTP_201_CREATED,
         )
         set_refresh_cookie(response, str(refresh))
         return response
@@ -196,9 +299,15 @@ class ResendOTPView(APIView):
 
         phone = serializer.validated_data["phone"]
         user = User.objects.filter(phone=phone).first()
+        has_pending_register_otp = PhoneOTP.objects.filter(
+            phone=phone,
+            purpose=PhoneOTP.Purpose.REGISTER,
+        ).exists()
 
-        # Anti-enumeration: non-existent or already verified phones receive generic 200.
-        if user is None or user.is_phone_verified:
+        # Anti-enumeration: already verified or completely unknown phones receive generic 200.
+        if (user is not None and user.is_phone_verified) or (
+            user is None and not has_pending_register_otp
+        ):
             return Response(
                 {
                     "detail": GENERIC_RESEND_MSG,
@@ -245,7 +354,7 @@ class LoginView(APIView):
         user = User.objects.filter(username=username).first()
         if user is None or not user.check_password(password):
             return Response(
-                {"detail": "نام کاربری یا رمز عبور اشتباه است."},
+                {"detail": "کد/شناسه ملی یا رمز عبور اشتباه است."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 

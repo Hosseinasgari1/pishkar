@@ -45,6 +45,7 @@ const SKIP_REFRESH_PATHS = [
   '/auth/login/',
   '/auth/register/',
   '/auth/verify-otp/',
+  '/auth/complete-registration/',
   '/auth/resend-otp/',
   '/auth/token/refresh/',
   '/auth/logout/',

@@ -6,6 +6,7 @@ import { extractApiErrorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { getNextRequiredRoute } from '../auth/ProtectedRoute';
 import { AuthLayout } from '../components/AuthLayout';
+import { toAsciiDigits } from '../components/validation';
 
 interface LoginFormValues {
   username: string;
@@ -29,15 +30,15 @@ export function LoginPage() {
     setServerError(null);
     try {
       const loggedUser = await login({
-        username: values.username.trim(),
+        username: toAsciiDigits(values.username).trim(),
         password: values.password,
       });
-      navigate(getNextRequiredRoute(loggedUser, null), { replace: true });
+      navigate(getNextRequiredRoute(loggedUser, null, null), { replace: true });
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 403) {
         const data = err.response.data as { code?: string; phone?: string } | undefined;
         if (data?.code === 'phone_not_verified' && data.phone) {
-          setPendingVerification(data.phone, null);
+          setPendingVerification(data.phone, null, null);
           try {
             await resendOtp(data.phone);
           } catch {
@@ -47,14 +48,14 @@ export function LoginPage() {
           return;
         }
       }
-      setServerError(extractApiErrorMessage(err, 'نام کاربری یا رمز عبور اشتباه است.'));
+      setServerError(extractApiErrorMessage(err, 'کد/شناسه ملی یا رمز عبور اشتباه است.'));
     }
   }
 
   return (
     <AuthLayout
       title="ورود به پیشکار"
-      subtitle="نام کاربری و رمز عبور خود را وارد کنید."
+      subtitle="کد ملی (اشخاص حقیقی) یا شناسه ملی شرکت (اشخاص حقوقی) و رمز عبور خود را وارد کنید."
     >
       {serverError && (
         <div className="alert alert-error" role="alert">
@@ -65,16 +66,16 @@ export function LoginPage() {
       <form className="form-stack" onSubmit={handleSubmit(onSubmit)} noValidate>
         <div className="field">
           <label className="field-label" htmlFor="login-username">
-            نام کاربری
+            کد ملی / شناسه ملی شرکت
           </label>
           <input
             id="login-username"
             type="text"
             autoComplete="username"
-            placeholder="نام کاربری"
+            placeholder="کد ملی ۱۰ رقمی یا شناسه ملی ۱۱ رقمی"
             className={`input input-ltr ${errors.username ? 'input--error' : ''}`}
             {...register('username', {
-              required: 'نام کاربری الزامی است.',
+              required: 'وارد کردن کد ملی یا شناسه ملی الزامی است.',
             })}
           />
           {errors.username && <span className="field-error">{errors.username.message}</span>}

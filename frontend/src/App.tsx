@@ -11,6 +11,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NewRequestPage } from './pages/NewRequestPage';
 import { ProfileOnboardingPage } from './pages/ProfileOnboardingPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { RegisterIdentityPage } from './pages/RegisterIdentityPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { RoomChatPage } from './pages/RoomChatPage';
 import { RoomsListPage } from './pages/RoomsListPage';
@@ -21,7 +22,7 @@ import { WorkerPublicProfilePage } from './pages/WorkerPublicProfilePage';
 import { WorkshopDetailPage } from './pages/WorkshopDetailPage';
 
 function RootRedirect() {
-  const { user, isBootstrapping, pendingPhone } = useAuth();
+  const { user, isBootstrapping, pendingPhone, registrationToken } = useAuth();
 
   if (isBootstrapping) {
     return (
@@ -34,7 +35,7 @@ function RootRedirect() {
     );
   }
 
-  return <Navigate to={getNextRequiredRoute(user, pendingPhone)} replace />;
+  return <Navigate to={getNextRequiredRoute(user, pendingPhone, registrationToken)} replace />;
 }
 
 export function App() {
@@ -57,6 +58,14 @@ export function App() {
             element={
               <ProtectedRoute stage="verify">
                 <VerifyOtpPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/register/identity"
+            element={
+              <ProtectedRoute stage="complete_registration">
+                <RegisterIdentityPage />
               </ProtectedRoute>
             }
           />

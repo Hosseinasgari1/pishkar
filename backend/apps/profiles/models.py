@@ -1,7 +1,12 @@
 from django.conf import settings
 from django.db import models
 
-from apps.common.utils import normalize_iranian_national_code, validate_iranian_national_code
+from apps.common.utils import (
+    normalize_iranian_legal_id,
+    normalize_iranian_national_code,
+    validate_iranian_legal_id,
+    validate_iranian_national_code,
+)
 
 
 class SkillCategory(models.Model):
@@ -30,10 +35,19 @@ class SkillCategory(models.Model):
 class Profile(models.Model):
     """Common profile shared by all users regardless of role."""
 
+    class PersonType(models.TextChoices):
+        NATURAL = "natural", "شخص حقیقی"
+        LEGAL = "legal", "شخص حقوقی"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="profile",
+    )
+    person_type = models.CharField(
+        max_length=16,
+        choices=PersonType.choices,
+        default=PersonType.NATURAL,
     )
     full_name = models.CharField(max_length=150, blank=True, default="")
     national_code = models.CharField(
@@ -43,6 +57,14 @@ class Profile(models.Model):
         blank=True,
         default=None,
         validators=[validate_iranian_national_code],
+    )
+    legal_national_id = models.CharField(
+        max_length=11,
+        unique=True,
+        null=True,
+        blank=True,
+        default=None,
+        validators=[validate_iranian_legal_id],
     )
     city = models.CharField(max_length=100, blank=True, default="")
     headline = models.CharField(max_length=120, blank=True, default="")
@@ -58,6 +80,11 @@ class Profile(models.Model):
             stripped = str(self.national_code).strip()
             self.national_code = (
                 normalize_iranian_national_code(stripped) if stripped else None
+            )
+        if self.legal_national_id is not None:
+            stripped_legal = str(self.legal_national_id).strip()
+            self.legal_national_id = (
+                normalize_iranian_legal_id(stripped_legal) if stripped_legal else None
             )
         super().save(*args, **kwargs)
 
