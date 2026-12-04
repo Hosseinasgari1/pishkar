@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Briefcase,
   Compass,
   Download,
   Home,
@@ -89,15 +88,7 @@ export function AppShell({
   const isRoomsActive =
     pathname === '/rooms' ||
     pathname.startsWith('/rooms/') ||
-    pathname.startsWith('/workshops/');
-
-  const isExploreActive =
-    pathname === '/explore' ||
-    pathname === '/jobs/search' ||
-    pathname === '/jobs/inbox' ||
-    pathname.startsWith('/jobs/explore/');
-
-  const isMyJobsActive =
+    pathname.startsWith('/workshops/') ||
     pathname === '/my-jobs' ||
     pathname === '/requests' ||
     pathname === '/jobs/my' ||
@@ -106,6 +97,14 @@ export function AppShell({
       pathname !== '/jobs/search' &&
       pathname !== '/jobs/inbox' &&
       !pathname.startsWith('/jobs/explore/'));
+
+  const isExploreActive =
+    pathname === '/explore' ||
+    pathname === '/jobs/search' ||
+    pathname === '/jobs/inbox' ||
+    pathname.startsWith('/jobs/explore/');
+
+  const messengerBadgeCount = unreadChatCount + employerActionCount + workerPendingCount;
 
   return (
     <div className="pwa-layout">
@@ -168,7 +167,7 @@ export function AppShell({
       </main>
 
       <nav className="bottom-nav" aria-label="ناوبری پایین صفحه">
-        <div className="bottom-nav-inner bottom-nav-inner--6">
+        <div className="bottom-nav-inner bottom-nav-inner--5">
           <NavLink
             to="/dashboard"
             className={({ isActive }) => `bottom-tab ${isActive ? 'is-active' : ''}`}
@@ -211,24 +210,11 @@ export function AppShell({
           >
             <span className="bottom-tab-icon">
               <MessageSquare size={19} />
-              {unreadChatCount > 0 && (
-                <span className="bottom-tab-badge">{unreadChatCount}</span>
+              {messengerBadgeCount > 0 && (
+                <span className="bottom-tab-badge">{messengerBadgeCount}</span>
               )}
             </span>
             <span className="bottom-tab-label">پیام‌ها</span>
-          </Link>
-
-          <Link
-            to="/my-jobs"
-            className={`bottom-tab ${isMyJobsActive ? 'is-active' : ''}`}
-          >
-            <span className="bottom-tab-icon">
-              <Briefcase size={19} />
-              {employerActionCount > 0 && (
-                <span className="bottom-tab-badge">{employerActionCount}</span>
-              )}
-            </span>
-            <span className="bottom-tab-label">کارها</span>
           </Link>
 
           <NavLink

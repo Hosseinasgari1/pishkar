@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Briefcase } from 'lucide-react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { profileApi } from '../api/profileApi';
 import { PublicWorkerProfile, SkillCategoryTree } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
 import { WorkerShowcase } from '../components/WorkerShowcase';
 
@@ -11,9 +12,11 @@ export function WorkerPublicProfilePage() {
   const { workerId } = useParams<{ workerId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const numericId = Number(workerId);
   const fromRequestId = searchParams.get('request');
+  const isOwnProfile = Boolean(user?.id && numericId && user.id === numericId);
 
   const [worker, setWorker] = useState<PublicWorkerProfile | null>(null);
   const [skillsTree, setSkillsTree] = useState<SkillCategoryTree[]>([]);
@@ -22,10 +25,11 @@ export function WorkerPublicProfilePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isOwnProfile) return;
     let active = true;
     async function load() {
       if (!numericId || Number.isNaN(numericId)) {
-        setError('شناسه نیروی کار نامعتبر است.');
+        setError('شناسه کاربر نامعتبر است.');
         setLoading(false);
         return;
       }
@@ -41,7 +45,7 @@ export function WorkerPublicProfilePage() {
         setSkillsTree(skills);
       } catch (err) {
         if (!active) return;
-        setError(extractApiErrorMessage(err, 'دریافت پروفایل نیروی کار با خطا مواجه شد.'));
+        setError(extractApiErrorMessage(err, 'دریافت پروفایل با خطا مواجه شد.'));
       } finally {
         if (active) setLoading(false);
       }
@@ -50,7 +54,11 @@ export function WorkerPublicProfilePage() {
     return () => {
       active = false;
     };
-  }, [numericId]);
+  }, [numericId, isOwnProfile]);
+
+  if (isOwnProfile) {
+    return <Navigate to="/profile" replace />;
+  }
 
   const handleToggleFollow = async () => {
     if (!worker || followBusy) return;
@@ -86,7 +94,7 @@ export function WorkerPublicProfilePage() {
       <AppShell hideTopBar hidePageHeader flush>
         <div className="profile-showcase-loading">
           <div className="spinner" />
-          <p>در حال بارگذاری ویترین نیروی کار...</p>
+          <p>در حال بارگذاری پروفایل...</p>
         </div>
       </AppShell>
     );
@@ -94,7 +102,7 @@ export function WorkerPublicProfilePage() {
 
   if (error || !worker) {
     return (
-      <AppShell title="پروفایل نیروی کار" subtitle="مشاهده مشخصات متخصص">
+      <AppShell title="پروفایل" subtitle="مشاهده مشخصات کاربری">
         <div className="section-box" style={{ textAlign: 'center' }}>
           <div className="alert-error">{error || 'پروفایل یافت نشد.'}</div>
           <button
@@ -114,13 +122,13 @@ export function WorkerPublicProfilePage() {
     worker.headline?.trim() ||
     (worker.worker_profile.skills?.[0]?.name
       ? `متخصص ${worker.worker_profile.skills[0].name}`
-      : 'نیروی کار پیشکار');
+      : 'کاربر پیشکار');
 
   const contextBanner = fromRequestId ? (
     <div className="public-context-banner">
       <Briefcase size={15} />
       <span>
-        نمایش کامل سوابق، مدارک و نمونه‌کارهای این متخصص برای تصمیم‌گیری در درخواست شما (شماره تماس
+        نمایش کامل سوابق، مدارک و نمونه‌کارهای این پروفایل برای بررسی در درخواست شما (شماره تماس
         پس از انتخاب نهایی نمایش داده می‌شود).
       </span>
     </div>
@@ -130,7 +138,7 @@ export function WorkerPublicProfilePage() {
     <AppShell hideTopBar hidePageHeader flush>
       <WorkerShowcase
         mode="public"
-        displayName={worker.full_name || 'نیروی کار پیشکار'}
+        displayName={worker.full_name || 'کاربر پیشکار'}
         headline={displayHeadline}
         avatar={worker.avatar}
         coverImage={worker.cover_image}

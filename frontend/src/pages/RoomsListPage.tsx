@@ -3,16 +3,41 @@ import {
   BadgeCheck,
   Briefcase,
   ChevronLeft,
+  ClipboardList,
   Layers,
   MessageSquare,
+  PlusCircle,
+  Search,
   User as UserIcon,
+  X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { chatApi } from '../api/chatApi';
 import { createReconnectingWebSocket } from '../api/chatWs';
 import { extractApiErrorMessage } from '../api/client';
-import { WorkRoomSummary } from '../api/types';
+import { jobsApi } from '../api/jobsApi';
+import {
+  EmployerJobRequest,
+  WorkerInboxResponse,
+  WorkerInvite,
+  WorkRoomSummary,
+} from '../api/types';
 import { AppShell } from '../components/AppShell';
+import {
+  getWorkModeLabel,
+  INVITE_STATUS_META,
+  REQUEST_STATUS_META,
+} from '../components/jobLabels';
+
+export type MessengerTab = 'chats' | 'requests' | 'received';
+type ReceivedFilter = 'all' | 'pending' | 'accepted' | 'selected' | 'past';
+
+function resolveTab(rawTab: string | null, fallback: MessengerTab): MessengerTab {
+  if (rawTab === 'requests' || rawTab === 'employer') return 'requests';
+  if (rawTab === 'received' || rawTab === 'worker') return 'received';
+  if (rawTab === 'chats') return 'chats';
+  return fallback;
+}
 
 function formatMessageTime(isoDate: string | null): string {
   if (!isoDate) return '';
@@ -36,33 +61,78 @@ function getLastMessagePreview(room: WorkRoomSummary): string {
   return msg.body;
 }
 
+function getRequestPreview(req: EmployerJobRequest): { text: string; highlight: boolean } {
+  if (req.status === 'searching' && req.accepted_count > 0) {
+    return {
+      text: `${req.accepted_count.toLocaleString('fa-IR')} نفر اعلام آمادگی کرده‌اند — برای بررسی و انتخاب بزنید`,
+      highlight: true,
+    };
+  }
+  const desc = req.description.trim();
+  if (!desc) return { text: 'بدون توضیحات اضافه', highlight: false };
+  return {
+    text: desc.length > 90 ? `${desc.slice(0, 90)}...` : desc,
+    highlight: false,
+  };
+}
+
+function getRequestLeadAvatar(req: EmployerJobRequest): string | null {
+  const preferred =
+    req.candidates.find((c) => c.status === 'selected' && c.avatar) ||
+    req.candidates.find((c) => c.status === 'accepted' && c.avatar) ||
+    req.candidates.find((c) => Boolean(c.avatar));
+  return preferred?.avatar ?? null;
+}
+
 const ROOM_STATUS_BADGE: Record<WorkRoomSummary['status'], { label: string; cls: string }> = {
   active: { label: 'فعال', cls: 'pill pill-success' },
   completed: { label: 'تکمیل‌شده', cls: 'pill pill-info' },
   cancelled: { label: 'لغوشده', cls: 'pill pill-muted' },
 };
 
-export function RoomsListPage() {
+const RECEIVED_FILTERS: { id: ReceivedFilter; label: string }[] = [
+  { id: 'all', label: 'همه' },
+  { id: 'pending', label: 'دعوت جدید' },
+  { id: 'accepted', label: 'در انتظار انتخاب' },
+  { id: 'selected', label: 'انتخاب‌شده' },
+  { id: 'past', label: 'گذشته' },
+];
+
+export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: MessengerTab }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = resolveTab(searchParams.get('tab'), defaultTab);
+
+  const [receivedFilter, setReceivedFilter] = useState<ReceivedFilter>('all');
+  const [query, setQuery] = useState('');
+
   const [rooms, setRooms] = useState<WorkRoomSummary[]>([]);
+  const [requests, setRequests] = useState<EmployerJobRequest[]>([]);
+  const [inbox, setInbox] = useState<WorkerInboxResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState(false);
 
-  const loadRooms = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     try {
-      const data = await chatApi.listRooms();
-      setRooms(data);
+      const [roomsData, reqsData, inboxData] = await Promise.all([
+        chatApi.listRooms(),
+        jobsApi.listRequests(),
+        jobsApi.getInvites(),
+      ]);
+      setRooms(roomsData);
+      setRequests(reqsData);
+      setInbox(inboxData);
       setError(null);
     } catch (err) {
-      setError(extractApiErrorMessage(err, 'دریافت فهرست پیام‌ها با خطا مواجه شد.'));
+      setError(extractApiErrorMessage(err, 'دریافت اطلاعات پیام‌رسان با خطا مواجه شد.'));
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadRooms();
-  }, [loadRooms]);
+    void loadAll();
+  }, [loadAll]);
 
   useEffect(() => {
     const client = createReconnectingWebSocket('/ws/me/', {
@@ -71,20 +141,43 @@ export function RoomsListPage() {
       },
       onMessage: (data) => {
         if (data.type === 'unread.update') {
-          void loadRooms();
+          void loadAll();
         }
       },
     });
     return () => client.close();
-  }, [loadRooms]);
+  }, [loadAll]);
 
   useEffect(() => {
-    if (wsOpen) return;
+    const intervalMs = wsOpen && activeTab === 'chats' ? 15000 : 5000;
     const timer = window.setInterval(() => {
-      void loadRooms();
-    }, 5000);
+      void loadAll();
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [wsOpen, loadRooms]);
+  }, [wsOpen, activeTab, loadAll]);
+
+  const switchTab = (tab: MessengerTab) => {
+    setSearchParams({ tab }, { replace: true });
+  };
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filteredRooms = useMemo(() => {
+    if (!normalizedQuery) return rooms;
+    return rooms.filter((room) => {
+      const haystack = [
+        room.counterpart.full_name,
+        room.job_summary.category_name,
+        room.job_summary.description,
+        room.workshop_title || '',
+        room.last_message?.body || '',
+        String(room.request_id),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    });
+  }, [rooms, normalizedQuery]);
 
   // Group employer workshop rooms under their workshop header; keep standalone & worker rooms separate
   const { workshopGroups, standaloneRooms } = useMemo(() => {
@@ -94,7 +187,7 @@ export function RoomsListPage() {
     >();
     const standalone: WorkRoomSummary[] = [];
 
-    for (const room of rooms) {
+    for (const room of filteredRooms) {
       if (room.my_role === 'employer' && room.workshop_id) {
         const existing = groupsMap.get(room.workshop_id);
         if (existing) {
@@ -116,7 +209,65 @@ export function RoomsListPage() {
       workshopGroups: Array.from(groupsMap.values()),
       standaloneRooms: standalone,
     };
-  }, [rooms]);
+  }, [filteredRooms]);
+
+  const filteredRequests = useMemo(() => {
+    if (!normalizedQuery) return requests;
+    return requests.filter((req) => {
+      const candidateNames = req.candidates.map((c) => c.full_name).join(' ');
+      const haystack = [
+        `#${req.id}`,
+        String(req.id),
+        req.category.name,
+        req.description,
+        candidateNames,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    });
+  }, [requests, normalizedQuery]);
+
+  const allWorkerInvites = useMemo(() => {
+    if (!inbox) return [];
+    return [...inbox.pending, ...inbox.history];
+  }, [inbox]);
+
+  const filteredInvites = useMemo(() => {
+    let list = allWorkerInvites;
+    if (receivedFilter === 'pending') {
+      list = list.filter((i) => i.status === 'pending');
+    } else if (receivedFilter === 'accepted') {
+      list = list.filter((i) => i.status === 'accepted');
+    } else if (receivedFilter === 'selected') {
+      list = list.filter((i) => i.status === 'selected');
+    } else if (receivedFilter === 'past') {
+      list = list.filter((i) => ['rejected', 'expired', 'not_selected'].includes(i.status));
+    }
+
+    if (!normalizedQuery) return list;
+    return list.filter((inv) => {
+      const haystack = [
+        `#${inv.job.id}`,
+        String(inv.job.id),
+        inv.job.category.name,
+        inv.job.description,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    });
+  }, [allWorkerInvites, receivedFilter, normalizedQuery]);
+
+  const unreadChatsTotal = useMemo(
+    () => rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0),
+    [rooms]
+  );
+  const requestsAttentionCount = useMemo(
+    () => requests.filter((r) => r.status === 'searching' && r.accepted_count > 0).length,
+    [requests]
+  );
+  const receivedPendingCount = inbox?.pending_count ?? 0;
 
   const renderRoomCard = (room: WorkRoomSummary) => {
     const statusMeta = ROOM_STATUS_BADGE[room.status];
@@ -163,17 +314,199 @@ export function RoomsListPage() {
     );
   };
 
+  const renderRequestChatCard = (req: EmployerJobRequest) => {
+    const statusMeta = REQUEST_STATUS_META[req.status];
+    const leadAvatar = getRequestLeadAvatar(req);
+    const preview = getRequestPreview(req);
+    const needsAction = req.status === 'searching' && req.accepted_count > 0;
+
+    return (
+      <Link key={req.id} to={`/requests/${req.id}`} className="room-list-card">
+        <div className="room-avatar-box room-avatar-box--request">
+          {leadAvatar ? <img src={leadAvatar} alt={req.category.name} /> : <ClipboardList size={21} />}
+          {needsAction && (
+            <span className="room-unread-dot">{req.accepted_count.toLocaleString('fa-IR')}</span>
+          )}
+        </div>
+
+        <div className="room-list-main">
+          <div className="room-list-top">
+            <div className="room-list-name-row">
+              <strong>
+                درخواست #{req.id.toLocaleString('fa-IR')} — {req.category.name}
+              </strong>
+              {req.is_urgent && <span className="pill pill-danger">فوری</span>}
+            </div>
+            <span className="room-list-time">
+              {formatMessageTime(req.updated_at || req.created_at)}
+            </span>
+          </div>
+
+          <div className="room-list-job-line">
+            <span>
+              {getWorkModeLabel(req.work_mode)} • {req.workers_needed.toLocaleString('fa-IR')} نفر •{' '}
+              {req.accepted_count.toLocaleString('fa-IR')} پذیرش
+            </span>
+            <span className={statusMeta.badgeClass}>{statusMeta.label}</span>
+          </div>
+
+          <div className="room-list-bottom">
+            <p
+              className={`room-list-preview ${preview.highlight ? 'room-list-preview--highlight' : ''}`}
+            >
+              {preview.text}
+            </p>
+            <ChevronLeft size={16} className="room-list-arrow" />
+          </div>
+        </div>
+      </Link>
+    );
+  };
+
+  const renderInviteChatCard = (inv: WorkerInvite) => {
+    const meta = INVITE_STATUS_META[inv.status];
+    const targetHref = inv.status === 'selected' && inv.room_id ? `/rooms/${inv.room_id}` : `/jobs/${inv.id}`;
+    const isPending = inv.status === 'pending';
+    const desc = inv.job.description.trim();
+    const previewText = isPending
+      ? 'دعوت جدید برای شما — برای مشاهده و پاسخ بزنید'
+      : inv.status === 'selected' && inv.room_id
+        ? 'انتخاب شدید — ورود مستقیم به گفتگو و اتاق کار'
+        : desc
+          ? desc.length > 90
+            ? `${desc.slice(0, 90)}...`
+            : desc
+          : 'بدون توضیحات اضافه';
+
+    return (
+      <Link key={inv.id} to={targetHref} className="room-list-card">
+        <div className="room-avatar-box room-avatar-box--invite">
+          <Briefcase size={21} />
+          {isPending && <span className="room-unread-dot">جدید</span>}
+        </div>
+
+        <div className="room-list-main">
+          <div className="room-list-top">
+            <div className="room-list-name-row">
+              <strong>
+                کار #{inv.job.id.toLocaleString('fa-IR')} — {inv.job.category.name}
+              </strong>
+              {inv.job.is_urgent && <span className="pill pill-danger">فوری</span>}
+            </div>
+            <span className="room-list-time">{formatMessageTime(inv.created_at)}</span>
+          </div>
+
+          <div className="room-list-job-line">
+            <span>
+              {getWorkModeLabel(inv.job.work_mode)} • راند {inv.round.toLocaleString('fa-IR')}
+            </span>
+            <span className={meta.badgeClass}>{meta.label}</span>
+          </div>
+
+          <div className="room-list-bottom">
+            <p className={`room-list-preview ${isPending ? 'room-list-preview--highlight' : ''}`}>
+              {previewText}
+            </p>
+            <ChevronLeft size={16} className="room-list-arrow" />
+          </div>
+        </div>
+      </Link>
+    );
+  };
+
   return (
     <AppShell
-      title="پیام‌ها و اتاق‌های کار"
-      subtitle="گفتگوی مستقیم کارفرما و نیروهای کار انتخاب‌شده"
+      title="پیام‌رسان"
+      subtitle="گفتگوها، درخواست‌های کار و کارهای دریافتی در یک جا"
       headerAction={
-        <Link to="/my-jobs" className="btn-secondary btn-sm">
-          <Briefcase size={15} />
-          <span>کارهای من</span>
+        <Link to="/requests/new" className="btn-primary btn-sm">
+          <PlusCircle size={15} />
+          <span>ثبت کار</span>
         </Link>
       }
     >
+      {/* Instagram-style Search */}
+      <div className="explore-search-bar" style={{ marginBottom: '0.65rem' }}>
+        <Search size={17} className="explore-search-icon" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="جستجو در گفتگوها، درخواست‌ها و کارهای دریافتی..."
+          className="explore-search-input"
+          aria-label="جستجو در پیام‌رسان"
+        />
+        {query && (
+          <button
+            type="button"
+            className="explore-search-clear"
+            onClick={() => setQuery('')}
+            aria-label="پاک کردن جستجو"
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+
+      {/* Instagram Direct-style Underline Tabs */}
+      <div className="messenger-tabs-bar" role="tablist" aria-label="سربرگ‌های پیام‌رسان">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'chats'}
+          className={`messenger-tab-btn ${activeTab === 'chats' ? 'is-active' : ''}`}
+          onClick={() => switchTab('chats')}
+        >
+          <MessageSquare size={15} />
+          <span>گفتگوها</span>
+          {unreadChatsTotal > 0 ? (
+            <span className="messenger-tab-badge is-alert">
+              {unreadChatsTotal.toLocaleString('fa-IR')}
+            </span>
+          ) : (
+            <span className="messenger-tab-count">{rooms.length.toLocaleString('fa-IR')}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'requests'}
+          className={`messenger-tab-btn ${activeTab === 'requests' ? 'is-active' : ''}`}
+          onClick={() => switchTab('requests')}
+        >
+          <ClipboardList size={15} />
+          <span>درخواست‌های من</span>
+          {requestsAttentionCount > 0 ? (
+            <span className="messenger-tab-badge is-alert">
+              {requestsAttentionCount.toLocaleString('fa-IR')}
+            </span>
+          ) : (
+            <span className="messenger-tab-count">{requests.length.toLocaleString('fa-IR')}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'received'}
+          className={`messenger-tab-btn ${activeTab === 'received' ? 'is-active' : ''}`}
+          onClick={() => switchTab('received')}
+        >
+          <Briefcase size={15} />
+          <span>کارهای دریافتی</span>
+          {receivedPendingCount > 0 ? (
+            <span className="messenger-tab-badge is-alert">
+              {receivedPendingCount.toLocaleString('fa-IR')}
+            </span>
+          ) : (
+            <span className="messenger-tab-count">
+              {allWorkerInvites.length.toLocaleString('fa-IR')}
+            </span>
+          )}
+        </button>
+      </div>
+
       {error && (
         <div className="alert alert-error" role="alert">
           {error}
@@ -183,70 +516,119 @@ export function RoomsListPage() {
       {isLoading ? (
         <div className="panel-card loading-card">
           <div className="spinner" aria-hidden="true" />
-          <p>در حال بارگذاری اتاق‌های کار...</p>
+          <p>در حال بارگذاری پیام‌رسان...</p>
         </div>
-      ) : rooms.length === 0 ? (
-        <div className="panel-card" style={{ textAlign: 'center', padding: '2.5rem 1.2rem' }}>
-          <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
-            <MessageSquare size={24} />
+      ) : activeTab === 'chats' ? (
+        filteredRooms.length === 0 ? (
+          <div className="panel-card" style={{ textAlign: 'center', padding: '2.5rem 1.2rem' }}>
+            <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
+              <MessageSquare size={24} />
+            </div>
+            <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.05rem' }}>
+              {normalizedQuery ? 'گفتگویی با این جستجو پیدا نشد' : 'هنوز گفتگویی باز نشده است'}
+            </h2>
+            <p style={{ margin: '0 0 1rem', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+              پس از انتخاب و تایید درخواست کار، اتاق گفتگو و هماهنگی به‌صورت خودکار اینجا ساخته
+              می‌شود.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <Link to="/requests/new" className="btn-primary btn-sm">
+                ثبت درخواست کار
+              </Link>
+              <Link to="/jobs/search" className="btn-secondary btn-sm">
+                جستجوی کار
+              </Link>
+            </div>
           </div>
-          <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.05rem' }}>
-            هنوز اتاق کاری برای شما باز نشده است
-          </h2>
-          <p style={{ margin: '0 0 1rem', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-            پس از انتخاب نیروی کار توسط کارفرما، اتاق گفتگو و هماهنگی به‌صورت خودکار اینجا ساخته
-            می‌شود.
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <Link to="/requests/new" className="btn-primary btn-sm">
-              ثبت درخواست کار
-            </Link>
-            <Link to="/jobs/search" className="btn-secondary btn-sm">
-              جستجوی کار
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="form-stack">
-          {workshopGroups.map((group) => {
-            const totalUnread = group.rooms.reduce((sum, r) => sum + r.unread_count, 0);
-            return (
-              <section key={group.workshopId} className="workshop-group-box">
-                <div className="workshop-group-header">
-                  <div className="workshop-group-title-wrap">
-                    <span className="workshop-group-icon">
-                      <Layers size={16} />
-                    </span>
-                    <div>
-                      <h2 className="workshop-group-title">{group.title}</h2>
-                      <span className="field-hint">
-                        کارگاه • {group.categoryName} •{' '}
-                        {group.rooms.length.toLocaleString('fa-IR')} اتاق کار
+        ) : (
+          <div className="form-stack">
+            {workshopGroups.map((group) => {
+              const totalUnread = group.rooms.reduce((sum, r) => sum + r.unread_count, 0);
+              return (
+                <section key={group.workshopId} className="workshop-group-box">
+                  <div className="workshop-group-header">
+                    <div className="workshop-group-title-wrap">
+                      <span className="workshop-group-icon">
+                        <Layers size={16} />
                       </span>
+                      <div>
+                        <h2 className="workshop-group-title">{group.title}</h2>
+                        <span className="field-hint">
+                          کارگاه • {group.categoryName} •{' '}
+                          {group.rooms.length.toLocaleString('fa-IR')} گفتگو
+                        </span>
+                      </div>
                     </div>
+                    <Link to={`/workshops/${group.workshopId}`} className="btn-secondary btn-sm">
+                      <span>نمای کلی کارگاه</span>
+                      {totalUnread > 0 && (
+                        <span className="pill pill-danger">
+                          {totalUnread.toLocaleString('fa-IR')} جدید
+                        </span>
+                      )}
+                    </Link>
                   </div>
-                  <Link
-                    to={`/workshops/${group.workshopId}`}
-                    className="btn-secondary btn-sm"
-                  >
-                    <span>نمای کلی کارگاه</span>
-                    {totalUnread > 0 && (
-                      <span className="pill pill-danger">
-                        {totalUnread.toLocaleString('fa-IR')} جدید
-                      </span>
-                    )}
-                  </Link>
-                </div>
 
-                <div className="list-stack">{group.rooms.map(renderRoomCard)}</div>
-              </section>
-            );
-          })}
+                  <div className="list-stack">{group.rooms.map(renderRoomCard)}</div>
+                </section>
+              );
+            })}
 
-          {standaloneRooms.length > 0 && (
-            <div className="list-stack">{standaloneRooms.map(renderRoomCard)}</div>
+            {standaloneRooms.length > 0 && (
+              <div className="list-stack">{standaloneRooms.map(renderRoomCard)}</div>
+            )}
+          </div>
+        )
+      ) : activeTab === 'requests' ? (
+        filteredRequests.length === 0 ? (
+          <div className="panel-card" style={{ textAlign: 'center', padding: '2.4rem 1rem' }}>
+            <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
+              <ClipboardList size={24} />
+            </div>
+            <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
+              {normalizedQuery
+                ? 'درخواستی با این جستجو پیدا نشد.'
+                : 'هنوز درخواست کاری ثبت نکرده‌اید.'}
+            </p>
+            <Link to="/requests/new" className="btn-primary btn-sm">
+              ثبت اولین درخواست کار
+            </Link>
+          </div>
+        ) : (
+          <div className="list-stack">{filteredRequests.map(renderRequestChatCard)}</div>
+        )
+      ) : (
+        <>
+          <div className="filter-tabs" style={{ marginBottom: '0.75rem' }}>
+            {RECEIVED_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`filter-tab ${receivedFilter === f.id ? 'is-active' : ''}`}
+                onClick={() => setReceivedFilter(f.id)}
+              >
+                {f.label}
+                {f.id === 'all' && ` (${allWorkerInvites.length.toLocaleString('fa-IR')})`}
+              </button>
+            ))}
+          </div>
+
+          {filteredInvites.length === 0 ? (
+            <div className="panel-card" style={{ textAlign: 'center', padding: '2.4rem 1rem' }}>
+              <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
+                <Briefcase size={24} />
+              </div>
+              <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
+                {normalizedQuery ? 'کاری با این جستجو پیدا نشد.' : 'کاری در این بخش وجود ندارد.'}
+              </p>
+              <Link to="/jobs/search" className="btn-primary btn-sm">
+                رفتن به جستجوی کار
+              </Link>
+            </div>
+          ) : (
+            <div className="list-stack">{filteredInvites.map(renderInviteChatCard)}</div>
           )}
-        </div>
+        </>
       )}
     </AppShell>
   );

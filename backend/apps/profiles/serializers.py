@@ -346,7 +346,7 @@ def build_public_worker_payload(worker: User, request=None) -> dict:
         "id": worker.id,
         "is_phone_verified": worker.is_phone_verified,
         "member_since": worker.date_joined.isoformat() if worker.date_joined else None,
-        "full_name": profile.full_name or "نیروی کار پیشکار",
+        "full_name": profile.full_name or "کاربر پیشکار",
         "city": profile.city,
         "headline": profile.headline,
         "avatar": _abs_media_url(profile.avatar, request),

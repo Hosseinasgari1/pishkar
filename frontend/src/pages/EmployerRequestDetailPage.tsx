@@ -143,9 +143,9 @@ export function EmployerRequestDetailPage() {
       }
     >
       <div>
-        <Link to="/my-jobs?tab=employer" className="btn-ghost btn-sm">
+        <Link to="/rooms?tab=requests" className="btn-ghost btn-sm">
           <ArrowRight size={16} />
-          <span>بازگشت به کارهای من</span>
+          <span>بازگشت به پیام‌رسان</span>
         </Link>
       </div>
 

@@ -8,7 +8,6 @@ import { ExploreJobsPage } from './pages/ExploreJobsPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { FakeGatewayPage } from './pages/FakeGatewayPage';
 import { LoginPage } from './pages/LoginPage';
-import { MyJobsHubPage } from './pages/MyJobsHubPage';
 import { NewRequestPage } from './pages/NewRequestPage';
 import { ProfileOnboardingPage } from './pages/ProfileOnboardingPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -142,7 +141,7 @@ export function App() {
             path="/my-jobs"
             element={
               <ProtectedRoute stage="authenticated">
-                <MyJobsHubPage defaultTab="employer" />
+                <RoomsListPage defaultTab="requests" />
               </ProtectedRoute>
             }
           />
@@ -150,7 +149,7 @@ export function App() {
             path="/requests"
             element={
               <ProtectedRoute stage="authenticated">
-                <MyJobsHubPage defaultTab="employer" />
+                <RoomsListPage defaultTab="requests" />
               </ProtectedRoute>
             }
           />
@@ -158,7 +157,7 @@ export function App() {
             path="/jobs/my"
             element={
               <ProtectedRoute stage="authenticated">
-                <MyJobsHubPage defaultTab="worker" />
+                <RoomsListPage defaultTab="received" />
               </ProtectedRoute>
             }
           />

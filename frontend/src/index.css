@@ -2312,10 +2312,28 @@ select {
   color: var(--text);
 }
 
-.profile-verified-shield {
-  color: #2563eb;
+.profile-wifi-status {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-wifi-status.is-online .wifi-wave {
+  stroke: #10b981;
+}
+
+.profile-wifi-status.is-online .wifi-dot {
+  fill: #10b981;
+}
+
+.profile-wifi-status.is-offline .wifi-wave {
+  stroke: #cbd5e1;
+  opacity: 0.45;
+}
+
+.profile-wifi-status.is-offline .wifi-dot {
+  fill: #94a3b8;
 }
 
 .profile-headline-text {
@@ -2844,20 +2862,6 @@ select {
   font-size: 0.77rem;
   font-weight: 700;
   border: 1px solid transparent;
-}
-
-.trust-pill--available {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #065f46;
-}
-
-.trust-pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
 }
 
 .trust-pill--onsite {
@@ -3697,6 +3701,76 @@ select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.room-list-preview--highlight {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.room-avatar-box--request {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.room-avatar-box--invite {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.messenger-tabs-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.85rem;
+  background: var(--surface);
+  border-radius: 14px 14px 0 0;
+}
+
+.messenger-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.72rem 0.35rem;
+  border: 0;
+  border-bottom: 2.5px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.81rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.messenger-tab-btn.is-active {
+  color: var(--text);
+  border-bottom-color: var(--text);
+}
+
+.messenger-tab-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.messenger-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.messenger-tab-badge.is-alert {
+  background: var(--danger);
+  color: #fff;
 }
 
 .room-list-arrow {

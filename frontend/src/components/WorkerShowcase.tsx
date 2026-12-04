@@ -77,7 +77,6 @@ export interface WorkerShowcaseProps {
   onOpenAddCredential?: (kind: WorkerCredentialKind) => void;
   onDeleteCredential?: (id: number) => void;
   deletingCredentialId?: number | null;
-  onPreviewPublic?: () => void;
   canInstall?: boolean;
   isInstalled?: boolean;
   onTriggerInstall?: () => void;
@@ -114,6 +113,49 @@ function renderCategoryIcon(categoryName: string) {
     return <Laptop size={15} />;
   }
   return <Sparkles size={15} />;
+}
+
+function AvailabilityWifiIcon({ available }: { available: boolean }) {
+  const title = available ? 'آماده دریافت سفارش' : 'آماده دریافت سفارش نیست';
+  return (
+    <span
+      className={`profile-wifi-status ${available ? 'is-online' : 'is-offline'}`}
+      title={title}
+      aria-label={title}
+    >
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <path
+          d="M2 8.82a15 15 0 0 1 20 0"
+          className="wifi-wave"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M5 12.859a10 10 0 0 1 14 0"
+          className="wifi-wave"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M8.5 16.429a5 5 0 0 1 7 0"
+          className="wifi-wave"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="12" cy="20" r="1.4" className="wifi-dot" />
+      </svg>
+    </span>
+  );
 }
 
 function categoryToneClass(categoryName: string): string {
@@ -158,7 +200,6 @@ export function WorkerShowcase({
   onOpenAddCredential,
   onDeleteCredential,
   deletingCredentialId,
-  onPreviewPublic,
   canInstall,
   isInstalled,
   onTriggerInstall,
@@ -306,7 +347,7 @@ export function WorkerShowcase({
                         }}
                       >
                         <Briefcase size={15} />
-                        <span>مهارت‌ها و موقعیت نیروی کار</span>
+                        <span>مهارت‌ها و موقعیت مکانی</span>
                       </button>
                     </>
                   )}
@@ -338,19 +379,6 @@ export function WorkerShowcase({
                       </span>
                     </button>
                   )}
-                  {onPreviewPublic && (
-                    <button
-                      type="button"
-                      className="profile-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onPreviewPublic();
-                      }}
-                    >
-                      <Eye size={15} />
-                      <span>پیش‌نمایش از دید کارفرما</span>
-                    </button>
-                  )}
                   {canInstall && !isInstalled && onTriggerInstall && (
                     <button
                       type="button"
@@ -380,12 +408,7 @@ export function WorkerShowcase({
                 </div>
               )}
             </div>
-          ) : (
-            <span className="showcase-public-badge">
-              <Sparkles size={14} />
-              <span>ویترین نیروی کار</span>
-            </span>
-          )}
+          ) : null}
         </div>
 
         {isSelf && onQuickCoverUpload && (
@@ -431,17 +454,6 @@ export function WorkerShowcase({
           <div className="profile-header-cta-group">
             {isSelf ? (
               <>
-                {onPreviewPublic && (
-                  <button
-                    type="button"
-                    className="showcase-ghost-pill-btn"
-                    onClick={onPreviewPublic}
-                    title="مشاهده پروفایل از دید کارفرما"
-                  >
-                    <Eye size={14} />
-                    <span>نمای کارفرما</span>
-                  </button>
-                )}
                 {onOpenEdit && (
                   <button
                     type="button"
@@ -480,23 +492,13 @@ export function WorkerShowcase({
         <div className="profile-identity-block">
           <div className="profile-name-row">
             <h1 className="profile-display-name">{displayName}</h1>
-            {(isCompleted || isPhoneVerified) && (
-              <span className="profile-verified-shield" title="هویت تاییدشده">
-                <BadgeCheck size={19} />
-              </span>
-            )}
+            <AvailabilityWifiIcon available={workerCompleted} />
           </div>
           <p className="profile-headline-text">{headline}</p>
         </div>
 
         {/* Above-the-Fold Trust & Work-Mode Pills */}
         <div className="showcase-trust-strip">
-          {workerCompleted && (
-            <span className="trust-pill trust-pill--available">
-              <span className="trust-pulse-dot" aria-hidden="true" />
-              <span>آماده دریافت سفارش</span>
-            </span>
-          )}
 
           {hasOnsite && (
             <span className="trust-pill trust-pill--onsite">
@@ -581,14 +583,14 @@ export function WorkerShowcase({
         {isSelf && !workerCompleted && onOpenEdit && (
           <div className="profile-worker-nudge">
             <span>
-              برای نمایش در جستجوی کارفرمایان، مهارت‌ها و نحوه همکاری خود را کامل کنید.
+              برای نمایش در جستجو و دریافت درخواست‌ها، مهارت‌ها و نحوه همکاری خود را کامل کنید.
             </span>
             <button
               type="button"
               className="profile-worker-nudge-btn"
               onClick={() => onOpenEdit('worker')}
             >
-              تکمیل اطلاعات نیروی کار
+              تکمیل مهارت‌ها و همکاری
             </button>
           </div>
         )}
@@ -773,7 +775,7 @@ export function WorkerShowcase({
               <div>
                 <h2 className="showcase-card-title">سوابق کاری، مدارک و گواهینامه‌ها</h2>
                 <p className="showcase-card-subtitle">
-                  پیشینه شغلی و مدارک معتبر برای ارزیابی کارفرما
+                  پیشینه شغلی، تجربه‌ها و مدارک معتبر
                 </p>
               </div>
             </div>
@@ -795,8 +797,8 @@ export function WorkerShowcase({
               <FileCheck2 size={24} />
               <p>
                 {isSelf
-                  ? 'هنوز سابقه کاری یا مدرکی ثبت نکرده‌اید. افزودن سوابق شانس انتخاب‌شدن شما را چند برابر می‌کند.'
-                  : 'این متخصص هنوز سابقه یا مدرکی در پروفایل خود ثبت نکرده است.'}
+                  ? 'هنوز سابقه کاری یا مدرکی ثبت نکرده‌اید. افزودن سوابق اعتبار پروفایل شما را بیشتر می‌کند.'
+                  : 'هنوز سابقه یا مدرکی در این پروفایل ثبت نشده است.'}
               </p>
               {isSelf && onOpenAddCredential && (
                 <div className="showcase-empty-actions">

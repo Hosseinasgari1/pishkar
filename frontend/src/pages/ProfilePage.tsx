@@ -321,7 +321,7 @@ export function ProfilePage() {
     setSaveSuccess(null);
 
     if (selectedSkillIds.length === 0) {
-      setSaveError('حداقل یک مهارت تخصصی برای فعالیت به عنوان نیروی کار انتخاب کنید.');
+      setSaveError('حداقل یک مهارت تخصصی انتخاب کنید.');
       return;
     }
     if (selectedWorkModes.length === 0) {
@@ -338,9 +338,9 @@ export function ProfilePage() {
       });
       syncProfileState(updated);
       await refreshUser();
-      setSaveSuccess('مهارت‌ها و موقعیت نیروی کار با موفقیت ذخیره شد.');
+      setSaveSuccess('مهارت‌ها و موقعیت مکانی با موفقیت ذخیره شد.');
     } catch (err) {
-      setSaveError(extractApiErrorMessage(err, 'خطا در ذخیره اطلاعات نیروی کار.'));
+      setSaveError(extractApiErrorMessage(err, 'خطا در ذخیره مهارت‌ها و موقعیت مکانی.'));
     } finally {
       setSavingWorker(false);
     }
@@ -488,8 +488,6 @@ export function ProfilePage() {
     );
   }
 
-  const targetUserId = profile?.id ?? user?.id;
-
   return (
     <AppShell hideTopBar hidePageHeader flush>
       <WorkerShowcase
@@ -513,6 +511,7 @@ export function ProfilePage() {
         portfolioItems={profile?.portfolio_items || []}
         credentials={profile?.credentials || []}
         stats={profile?.stats}
+        followersCount={profile?.followers_count}
         loadError={loadError}
         onBack={() => navigate(-1)}
         onQuickCoverUpload={(e) => void handleQuickCoverUpload(e)}
@@ -523,7 +522,6 @@ export function ProfilePage() {
         onOpenAddCredential={openAddCredentialModal}
         onDeleteCredential={(id) => void onDeleteCredential(id)}
         deletingCredentialId={deletingCredId}
-        onPreviewPublic={targetUserId ? () => navigate(`/workers/${targetUserId}`) : undefined}
         canInstall={canInstall}
         isInstalled={isInstalled}
         onTriggerInstall={() => void triggerInstall()}
@@ -543,7 +541,7 @@ export function ProfilePage() {
             <div className="sheet-modal-header">
               <div>
                 <h2 className="sheet-modal-title">تنظیمات و ویرایش پروفایل</h2>
-                <p className="sheet-modal-subtitle">مشخصات فردی، کاور و مهارت‌های نیروی کار</p>
+                <p className="sheet-modal-subtitle">مشخصات فردی، کاور، مهارت‌ها و موقعیت مکانی</p>
               </div>
               <button
                 type="button"
@@ -947,7 +945,7 @@ export function ProfilePage() {
                   {newCredKind === 'experience' ? 'افزودن سابقه کاری' : 'افزودن مدرک یا گواهینامه'}
                 </h2>
                 <p className="sheet-modal-subtitle">
-                  در ویترین پروفایل و هنگام پذیرش کار برای کارفرما نمایش داده می‌شود
+                  در ویترین پروفایل کاربری شما نمایش داده می‌شود
                 </p>
               </div>
               <button
@@ -1000,7 +998,7 @@ export function ProfilePage() {
               <div className="field">
                 <label className="field-label" htmlFor="cred-org">
                   {newCredKind === 'experience'
-                    ? 'نام شرکت / کارفرما (اختیاری)'
+                    ? 'نام شرکت یا مجموعه (اختیاری)'
                     : 'مرجع صادرکننده (اختیاری)'}
                 </label>
                 <input
