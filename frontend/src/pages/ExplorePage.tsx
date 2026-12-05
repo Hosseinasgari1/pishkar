@@ -171,12 +171,25 @@ export function ExplorePage() {
           </div>
         </header>
 
-        {error && <div className="alert-error">{error}</div>}
+        {data && error && error.trim() && <div className="alert-error">{error}</div>}
 
         {loading && !data ? (
           <div className="feed-loading-box">
             <div className="spinner" aria-hidden="true" />
             <p>در حال بارگذاری اکسپلور...</p>
+          </div>
+        ) : !data && error ? (
+          <div className="feed-empty-card">
+            <Compass size={30} />
+            <strong>{error}</strong>
+            <p>لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.</p>
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              onClick={() => void loadExplore(debouncedQuery, activeTab)}
+            >
+              تلاش مجدد
+            </button>
           </div>
         ) : isEmpty ? (
           <div className="feed-empty-card">

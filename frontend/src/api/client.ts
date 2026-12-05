@@ -96,11 +96,24 @@ export function extractApiErrorMessage(
     return fallback;
   }
 
-  const data = error.response?.data as Record<string, unknown> | undefined;
-  if (!data) {
+  const raw = error.response?.data as unknown;
+  if (!raw) {
     return fallback;
   }
 
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('<')) {
+      return fallback;
+    }
+    return trimmed;
+  }
+
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return fallback;
+  }
+
+  const data = raw as Record<string, unknown>;
   if (typeof data.detail === 'string' && data.detail.trim()) {
     return data.detail;
   }
