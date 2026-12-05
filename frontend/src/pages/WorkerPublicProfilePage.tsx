@@ -68,10 +68,10 @@ export function WorkerPublicProfilePage() {
       setWorker((prev) =>
         prev
           ? {
-              ...prev,
-              is_following: res.is_following,
-              followers_count: res.followers_count,
-            }
+            ...prev,
+            is_following: res.is_following,
+            followers_count: res.followers_count,
+          }
           : prev
       );
     } catch (err) {
