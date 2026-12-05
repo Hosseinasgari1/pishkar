@@ -5,9 +5,7 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Eye,
   FileCheck2,
   Globe,
@@ -178,7 +176,6 @@ export function WorkerShowcase({
 }: WorkerShowcaseProps) {
   const isSelf = mode === 'self';
   const [activeShowcaseTab, setActiveShowcaseTab] = useState<'portfolio' | 'product'>('portfolio');
-  const [skillsExpanded, setSkillsExpanded] = useState(false);
   const [lightboxItem, setLightboxItem] = useState<{
     title: string;
     image: string;
@@ -212,11 +209,6 @@ export function WorkerShowcase({
       items,
     }));
   }, [skills, skillsTree]);
-
-  const visibleSkillGroups = useMemo(() => {
-    if (skillsExpanded || skillGroups.length <= 3) return skillGroups;
-    return skillGroups.slice(0, 3);
-  }, [skillGroups, skillsExpanded]);
 
   const portfolioList = useMemo(
     () => portfolioItems.filter((item) => item.kind === 'portfolio'),
@@ -412,56 +404,32 @@ export function WorkerShowcase({
                 )}
               </div>
             ) : (
-              <>
-                <div className="skill-group-stack">
-                  {visibleSkillGroups.map((group) => (
-                    <div
-                      key={group.categoryName}
-                      className={`skill-group-card ${categoryToneClass(group.categoryName)}`}
-                    >
-                      <div className="skill-group-header">
-                        <span className="skill-group-title">
-                          {renderCategoryIcon(group.categoryName)}
-                          <span>{group.categoryName}</span>
-                        </span>
-                        <span className="skill-group-count">
-                          {group.items.length.toLocaleString('fa-IR')} مورد
-                        </span>
-                      </div>
-                      <div className="skill-group-pills">
-                        {group.items.map((skill) => (
-                          <span key={skill.id} className="skill-badge-pill">
-                            <CheckCircle2 size={12} />
-                            <span>{skill.name}</span>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {skillGroups.length > 3 && (
-                  <button
-                    type="button"
-                    className="showcase-expand-btn"
-                    onClick={() => setSkillsExpanded((prev) => !prev)}
+              <div className="skill-group-stack">
+                {skillGroups.map((group) => (
+                  <div
+                    key={group.categoryName}
+                    className={`skill-group-card ${categoryToneClass(group.categoryName)}`}
                   >
-                    {skillsExpanded ? (
-                      <>
-                        <ChevronUp size={15} />
-                        <span>نمایش خلاصه</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown size={15} />
-                        <span>
-                          نمایش همه حوزه‌ها (+{(skillGroups.length - 3).toLocaleString('fa-IR')})
+                    <div className="skill-group-header">
+                      <span className="skill-group-title">
+                        {renderCategoryIcon(group.categoryName)}
+                        <span>{group.categoryName}</span>
+                      </span>
+                      <span className="skill-group-count">
+                        {group.items.length.toLocaleString('fa-IR')} مورد
+                      </span>
+                    </div>
+                    <div className="skill-group-pills">
+                      {group.items.map((skill) => (
+                        <span key={skill.id} className="skill-badge-pill">
+                          <CheckCircle2 size={12} />
+                          <span>{skill.name}</span>
                         </span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </section>
 

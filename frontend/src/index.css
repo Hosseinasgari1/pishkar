@@ -2969,6 +2969,7 @@ select {
   border: 1px solid var(--border);
   border-radius: 18px;
   padding: 0.95rem;
+  min-width: 0;
 }
 
 .showcase-card-header {
@@ -3057,16 +3058,30 @@ select {
 
 .skill-group-stack {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: nowrap;
   gap: 0.65rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding-bottom: 0.25rem;
+  scrollbar-width: none;
+}
+
+.skill-group-stack::-webkit-scrollbar {
+  display: none;
 }
 
 .skill-group-card {
+  flex: 0 0 210px;
+  scroll-snap-align: start;
   background: #fff;
   border: 1px solid var(--border);
   border-right-width: 4px;
-  border-radius: 13px;
-  padding: 0.68rem 0.78rem;
+  border-radius: 14px;
+  padding: 0.72rem 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
 .skill-group-card.is-blue {
