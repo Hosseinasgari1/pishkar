@@ -7,9 +7,10 @@ import {
   CheckCircle2,
   ChevronRight,
   Eye,
+  FileText,
+  FolderKanban,
   Hammer,
   Home,
-  Image as ImageIcon,
   Laptop,
   Menu,
   Pencil,
@@ -50,12 +51,17 @@ export interface WorkerShowcaseProps {
   publicContextBanner?: React.ReactNode;
   onBack: () => void;
   // Self-mode actions
+  initialContentTab?: 'product' | 'work_cases' | 'blog';
   onOpenSettings?: () => void;
   onOpenEdit?: (tab: 'basic' | 'worker') => void;
-  onOpenAddItem?: (kind: 'portfolio' | 'product') => void;
+  onCreateContent?: () => void;
   onDeletePortfolioItem?: (id: number) => void;
   deletingItemId?: number | null;
+  onDeleteCredential?: (id: number) => void;
+  deletingCredentialId?: number | null;
 }
+
+export type ShowcaseContentTab = 'product' | 'work_cases' | 'blog';
 
 interface SkillGroup {
   categoryName: string;
@@ -151,19 +157,27 @@ export function WorkerShowcase({
   loadError,
   publicContextBanner,
   onBack,
+  initialContentTab = 'work_cases',
   onOpenSettings,
   onOpenEdit,
-  onOpenAddItem,
+  onCreateContent,
   onDeletePortfolioItem,
   deletingItemId,
+  onDeleteCredential,
+  deletingCredentialId,
 }: WorkerShowcaseProps) {
   const isSelf = mode === 'self';
-  const [activeShowcaseTab, setActiveShowcaseTab] = useState<'portfolio' | 'product'>('portfolio');
+  const [activeShowcaseTab, setActiveShowcaseTab] = useState<ShowcaseContentTab>(initialContentTab);
   const [lightboxItem, setLightboxItem] = useState<{
     title: string;
-    image: string;
+    image?: string | null;
     subtitle?: string;
+    description?: string;
   } | null>(null);
+
+  React.useEffect(() => {
+    setActiveShowcaseTab(initialContentTab);
+  }, [initialContentTab]);
 
   const skillGroups = useMemo<SkillGroup[]>(() => {
     const parentNameById = new Map<number, string>();
@@ -201,7 +215,18 @@ export function WorkerShowcase({
     () => portfolioItems.filter((item) => item.kind === 'product'),
     [portfolioItems]
   );
-  const visibleGalleryItems = activeShowcaseTab === 'portfolio' ? portfolioList : productList;
+  const blogList = useMemo(
+    () => portfolioItems.filter((item) => item.kind === 'blog'),
+    [portfolioItems]
+  );
+  const experienceList = useMemo(
+    () => credentials.filter((c) => c.kind === 'experience'),
+    [credentials]
+  );
+  const certificateList = useMemo(
+    () => credentials.filter((c) => c.kind === 'certificate'),
+    [credentials]
+  );
 
   return (
     <div className="profile-showcase">
@@ -405,8 +430,8 @@ export function WorkerShowcase({
           </section>
         </div>
 
-        {/* Public view only: show registered credentials if any exist */}
-        {!isSelf && credentials.length > 0 && (
+        {/* Public view only: show registered certificates if any exist (experiences live inside Work Cases tab) */}
+        {!isSelf && certificateList.length > 0 && (
           <section className="showcase-credentials-section">
             <div className="showcase-card-header">
               <div className="showcase-card-title-wrap">
@@ -414,77 +439,70 @@ export function WorkerShowcase({
                   <Award size={16} />
                 </span>
                 <div>
-                  <h2 className="showcase-card-title">سوابق کاری، مدارک و گواهینامه‌ها</h2>
-                  <p className="showcase-card-subtitle">
-                    پیشینه شغلی، تجربه‌ها و مدارک معتبر
-                  </p>
+                  <h2 className="showcase-card-title">مدارک و گواهینامه‌ها</h2>
+                  <p className="showcase-card-subtitle">مستندات معتبر و مجوزهای تخصصی</p>
                 </div>
               </div>
             </div>
 
             <div className="credentials-grid">
-              {credentials.map((cred) => {
-                const isCert = cred.kind === 'certificate';
-                return (
-                  <article
-                    key={cred.id}
-                    className={`credential-card ${isCert ? 'is-cert' : 'is-exp'}`}
-                  >
-                    <div className="credential-card-top">
-                      <span className={`credential-kind-pill ${isCert ? 'is-cert' : 'is-exp'}`}>
-                        {isCert ? <Award size={13} /> : <Briefcase size={13} />}
-                        <span>{isCert ? 'مدرک / گواهینامه' : 'سابقه کار'}</span>
-                      </span>
+              {certificateList.map((cred) => (
+                <article key={cred.id} className="credential-card is-cert">
+                  <div className="credential-card-top">
+                    <span className="credential-kind-pill is-cert">
+                      <Award size={13} />
+                      <span>مدرک / گواهینامه</span>
+                    </span>
 
-                      <div className="credential-card-actions">
-                        {cred.period && <span className="credential-period">{cred.period}</span>}
-                      </div>
+                    <div className="credential-card-actions">
+                      {cred.period && <span className="credential-period">{cred.period}</span>}
                     </div>
+                  </div>
 
-                    <h3 className="credential-title">{cred.title}</h3>
-                    {cred.organization && (
-                      <div className="credential-org">
-                        <Building2 size={13} />
-                        <span>{cred.organization}</span>
-                      </div>
-                    )}
-                    {cred.description && <p className="credential-desc">{cred.description}</p>}
+                  <h3 className="credential-title">{cred.title}</h3>
+                  {cred.organization && (
+                    <div className="credential-org">
+                      <Building2 size={13} />
+                      <span>{cred.organization}</span>
+                    </div>
+                  )}
+                  {cred.description && <p className="credential-desc">{cred.description}</p>}
 
-                    {cred.document_image && (
-                      <button
-                        type="button"
-                        className="credential-doc-thumb-btn"
-                        onClick={() =>
-                          setLightboxItem({
-                            title: cred.title,
-                            image: cred.document_image!,
-                            subtitle: cred.organization || cred.period || undefined,
-                          })
-                        }
-                      >
-                        <img src={cred.document_image} alt={cred.title} loading="lazy" />
-                        <span>مشاهده تصویر مدرک</span>
-                      </button>
-                    )}
-                  </article>
-                );
-              })}
+                  {cred.document_image && (
+                    <button
+                      type="button"
+                      className="credential-doc-thumb-btn"
+                      onClick={() =>
+                        setLightboxItem({
+                          title: cred.title,
+                          image: cred.document_image!,
+                          subtitle: cred.organization || cred.period || undefined,
+                          description: cred.description || undefined,
+                        })
+                      }
+                    >
+                      <img src={cred.document_image} alt={cred.title} loading="lazy" />
+                      <span>مشاهده تصویر مدرک</span>
+                    </button>
+                  )}
+                </article>
+              ))}
             </div>
           </section>
         )}
       </div>
 
-      {/* Portfolio & Products Underline Tabs */}
+      {/* Three Content Tabs (no item counts on labels) */}
       <div className="profile-tabs-bar" role="tablist">
         <button
           type="button"
           role="tab"
-          aria-selected={activeShowcaseTab === 'portfolio'}
-          className={`profile-tab-btn ${activeShowcaseTab === 'portfolio' ? 'is-active' : ''}`}
-          onClick={() => setActiveShowcaseTab('portfolio')}
+          aria-selected={activeShowcaseTab === 'work_cases'}
+          className={`profile-tab-btn ${activeShowcaseTab === 'work_cases' ? 'is-active' : ''}`}
+          onClick={() => setActiveShowcaseTab('work_cases')}
         >
-          <ImageIcon size={17} />
-          <span>نمونه کارها ({portfolioList.length})</span>
+          <FolderKanban size={17} />
+          <span>پرونده‌های کاری</span>
         </button>
 
         <button
@@ -495,119 +513,302 @@ export function WorkerShowcase({
           onClick={() => setActiveShowcaseTab('product')}
         >
           <ShoppingBag size={17} />
-          <span>محصولات فروشگاهی ({productList.length})</span>
+          <span>محصولات فروشگاهی</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeShowcaseTab === 'blog'}
+          className={`profile-tab-btn ${activeShowcaseTab === 'blog' ? 'is-active' : ''}`}
+          onClick={() => setActiveShowcaseTab('blog')}
+        >
+          <FileText size={17} />
+          <span>مطالب</span>
         </button>
       </div>
 
-      {/* Portfolio / Storefront Grid */}
+      {/* Content Tab Body */}
       <div className="profile-grid-section">
-        <div className="profile-grid-toolbar">
-          <span className="profile-grid-count">
-            {activeShowcaseTab === 'portfolio'
-              ? `${portfolioList.length} نمونه کار ثبت‌شده`
-              : `${productList.length} محصول ثبت‌شده`}
-          </span>
-          {isSelf && onOpenAddItem && (
-            <button
-              type="button"
-              className="profile-add-item-btn"
-              onClick={() => onOpenAddItem(activeShowcaseTab)}
-            >
-              <Plus size={15} />
-              <span>
-                {activeShowcaseTab === 'portfolio' ? 'افزودن نمونه کار' : 'افزودن محصول'}
-              </span>
-            </button>
-          )}
-        </div>
+        {activeShowcaseTab === 'work_cases' && (
+          portfolioList.length === 0 && experienceList.length === 0 ? (
+            <div className="profile-empty-minimal">
+              <FolderKanban size={24} />
+              <span>هنوز پرونده کاری ثبت نشده است.</span>
+            </div>
+          ) : (
+            <div className="work-cases-stack">
+              {portfolioList.length > 0 && (
+                <div className="portfolio-grid">
+                  {portfolioList.map((item) => (
+                    <article key={item.id} className="portfolio-card">
+                      <div className="portfolio-card-media">
+                        {item.image && (
+                          <img
+                            src={item.image}
+                            alt={item.title}
+                            loading="lazy"
+                            className="portfolio-card-clickable-img"
+                            onClick={() =>
+                              setLightboxItem({
+                                title: item.title,
+                                image: item.image,
+                                description: item.description || undefined,
+                              })
+                            }
+                          />
+                        )}
 
-        {visibleGalleryItems.length === 0 ? (
-          <div className="profile-empty-showcase">
-            <div className="profile-empty-icon">
-              {activeShowcaseTab === 'portfolio' ? (
-                <ImageIcon size={28} />
-              ) : (
-                <ShoppingBag size={28} />
+                        <span className="portfolio-view-badge">
+                          <Eye size={13} />
+                          <span>{item.views_count}</span>
+                        </span>
+
+                        {isSelf && onDeletePortfolioItem && (
+                          <button
+                            type="button"
+                            className="portfolio-delete-btn"
+                            onClick={() => onDeletePortfolioItem(item.id)}
+                            disabled={deletingItemId === item.id}
+                            aria-label={`حذف ${item.title}`}
+                            title="حذف"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="portfolio-card-body">
+                        <h3 className="portfolio-card-title">{item.title}</h3>
+                        {item.description && (
+                          <p className="portfolio-card-desc">{item.description}</p>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {experienceList.length > 0 && (
+                <div className="credentials-grid">
+                  {experienceList.map((cred) => (
+                    <article key={`exp-${cred.id}`} className="credential-card is-exp">
+                      <div className="credential-card-top">
+                        <span className="credential-kind-pill is-exp">
+                          <Briefcase size={13} />
+                          <span>سابقه کار</span>
+                        </span>
+
+                        <div className="credential-card-actions">
+                          {cred.period && <span className="credential-period">{cred.period}</span>}
+                          {isSelf && onDeleteCredential && (
+                            <button
+                              type="button"
+                              className="credential-delete-btn"
+                              onClick={() => onDeleteCredential(cred.id)}
+                              disabled={deletingCredentialId === cred.id}
+                              aria-label={`حذف ${cred.title}`}
+                              title="حذف"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <h3 className="credential-title">{cred.title}</h3>
+                      {cred.organization && (
+                        <div className="credential-org">
+                          <Building2 size={13} />
+                          <span>{cred.organization}</span>
+                        </div>
+                      )}
+                      {cred.description && <p className="credential-desc">{cred.description}</p>}
+
+                      {cred.document_image && (
+                        <button
+                          type="button"
+                          className="credential-doc-thumb-btn"
+                          onClick={() =>
+                            setLightboxItem({
+                              title: cred.title,
+                              image: cred.document_image!,
+                              subtitle: cred.organization || cred.period || undefined,
+                              description: cred.description || undefined,
+                            })
+                          }
+                        >
+                          <img src={cred.document_image} alt={cred.title} loading="lazy" />
+                          <span>مشاهده تصویر مستند</span>
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
               )}
             </div>
-            <p>
-              {isSelf
-                ? activeShowcaseTab === 'portfolio'
-                  ? 'هنوز نمونه کاری ثبت نکرده‌اید.'
-                  : 'هنوز محصولی برای فروش ثبت نکرده‌اید.'
-                : activeShowcaseTab === 'portfolio'
-                  ? 'هنوز نمونه کاری ثبت نشده است.'
-                  : 'محصولی ثبت نشده است.'}
-            </p>
-            {isSelf && onOpenAddItem && (
-              <button
-                type="button"
-                className="btn-primary btn-sm"
-                onClick={() => onOpenAddItem(activeShowcaseTab)}
-              >
-                <Plus size={15} />
-                <span>
-                  {activeShowcaseTab === 'portfolio'
-                    ? 'افزودن اولین نمونه کار'
-                    : 'افزودن اولین محصول'}
-                </span>
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="portfolio-grid">
-            {visibleGalleryItems.map((item) => (
-              <article key={item.id} className="portfolio-card">
-                <div className="portfolio-card-media">
-                  <img
-                    src={item.image}
-                    alt={item.title}
-                    loading="lazy"
-                    className="portfolio-card-clickable-img"
-                    onClick={() =>
-                      setLightboxItem({
-                        title: item.title,
-                        image: item.image,
-                        subtitle:
-                          item.kind === 'product' && item.price !== null
-                            ? formatToman(item.price)
-                            : undefined,
-                      })
-                    }
-                  />
+          )
+        )}
 
-                  <span className="portfolio-view-badge">
-                    <Eye size={13} />
-                    <span>{item.views_count}</span>
-                  </span>
+        {activeShowcaseTab === 'product' && (
+          productList.length === 0 ? (
+            <div className="profile-empty-minimal">
+              <ShoppingBag size={24} />
+              <span>هنوز محصول فروشگاهی ثبت نشده است.</span>
+            </div>
+          ) : (
+            <div className="portfolio-grid">
+              {productList.map((item) => (
+                <article key={item.id} className="portfolio-card">
+                  <div className="portfolio-card-media">
+                    {item.image && (
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        loading="lazy"
+                        className="portfolio-card-clickable-img"
+                        onClick={() =>
+                          setLightboxItem({
+                            title: item.title,
+                            image: item.image,
+                            subtitle:
+                              item.price !== null ? formatToman(item.price) : undefined,
+                            description: item.description || undefined,
+                          })
+                        }
+                      />
+                    )}
 
-                  {isSelf && onDeletePortfolioItem && (
+                    <span className="portfolio-view-badge">
+                      <Eye size={13} />
+                      <span>{item.views_count}</span>
+                    </span>
+
+                    {isSelf && onDeletePortfolioItem && (
+                      <button
+                        type="button"
+                        className="portfolio-delete-btn"
+                        onClick={() => onDeletePortfolioItem(item.id)}
+                        disabled={deletingItemId === item.id}
+                        aria-label={`حذف ${item.title}`}
+                        title="حذف"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="portfolio-card-body">
+                    <h3 className="portfolio-card-title">{item.title}</h3>
+                    {item.price !== null && (
+                      <div className="portfolio-card-price">{formatToman(item.price)}</div>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )
+        )}
+
+        {activeShowcaseTab === 'blog' && (
+          blogList.length === 0 ? (
+            <div className="profile-empty-minimal">
+              <FileText size={24} />
+              <span>هنوز مطلبی منتشر نشده است.</span>
+            </div>
+          ) : (
+            <div className="blog-cards-list">
+              {blogList.map((post) => (
+                <article key={post.id} className="blog-card">
+                  {post.image && (
                     <button
                       type="button"
-                      className="portfolio-delete-btn"
-                      onClick={() => onDeletePortfolioItem(item.id)}
-                      disabled={deletingItemId === item.id}
-                      aria-label={`حذف ${item.title}`}
-                      title="حذف"
+                      className="blog-card-thumb"
+                      onClick={() =>
+                        setLightboxItem({
+                          title: post.title,
+                          image: post.image,
+                          description: post.description || undefined,
+                        })
+                      }
                     >
-                      <Trash2 size={14} />
+                      <img src={post.image} alt={post.title} loading="lazy" />
                     </button>
                   )}
-                </div>
-
-                <div className="portfolio-card-body">
-                  <h3 className="portfolio-card-title">{item.title}</h3>
-                  {item.kind === 'product' && item.price !== null && (
-                    <div className="portfolio-card-price">{formatToman(item.price)}</div>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
+                  <div className="blog-card-body">
+                    <div className="blog-card-head">
+                      <h3
+                        className="blog-card-title"
+                        onClick={() =>
+                          setLightboxItem({
+                            title: post.title,
+                            image: post.image,
+                            description: post.description || undefined,
+                          })
+                        }
+                      >
+                        {post.title}
+                      </h3>
+                      {isSelf && onDeletePortfolioItem && (
+                        <button
+                          type="button"
+                          className="credential-delete-btn"
+                          onClick={() => onDeletePortfolioItem(post.id)}
+                          disabled={deletingItemId === post.id}
+                          aria-label={`حذف ${post.title}`}
+                          title="حذف"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                    {post.description && (
+                      <p className="blog-card-excerpt">{post.description}</p>
+                    )}
+                    <div className="blog-card-footer">
+                      <span className="blog-card-date">
+                        {new Date(post.created_at).toLocaleDateString('fa-IR', {
+                          year: 'numeric',
+                          month: 'long',
+                          day: 'numeric',
+                        })}
+                      </span>
+                      <button
+                        type="button"
+                        className="blog-read-more-btn"
+                        onClick={() =>
+                          setLightboxItem({
+                            title: post.title,
+                            image: post.image,
+                            description: post.description || undefined,
+                          })
+                        }
+                      >
+                        مطالعه مطلب
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )
         )}
       </div>
 
-      {/* Lightbox Image Preview Modal */}
+      {/* Floating Action Button for Creating Profile Content */}
+      {isSelf && onCreateContent && (
+        <button
+          type="button"
+          className="profile-fab-btn"
+          onClick={onCreateContent}
+          aria-label="افزودن محصول، مطلب یا پرونده کاری"
+          title="افزودن محتوای جدید"
+        >
+          <Plus size={24} />
+        </button>
+      )}
+
+      {/* Lightbox Image / Article Reader Modal */}
       {lightboxItem && (
         <div
           className="lightbox-backdrop"
@@ -629,10 +830,15 @@ export function WorkerShowcase({
             >
               <X size={20} />
             </button>
-            <img src={lightboxItem.image} alt={lightboxItem.title} className="lightbox-img" />
+            {lightboxItem.image && (
+              <img src={lightboxItem.image} alt={lightboxItem.title} className="lightbox-img" />
+            )}
             <div className="lightbox-caption">
               <strong>{lightboxItem.title}</strong>
               {lightboxItem.subtitle && <span>{lightboxItem.subtitle}</span>}
+              {lightboxItem.description && (
+                <p className="lightbox-description">{lightboxItem.description}</p>
+              )}
             </div>
           </div>
         </div>

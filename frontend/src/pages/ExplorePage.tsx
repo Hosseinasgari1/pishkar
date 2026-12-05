@@ -224,7 +224,7 @@ export function ExplorePage() {
                       className="explore-mosaic-tile"
                       onClick={() => setSelectedPost(item)}
                     >
-                      <img src={item.image} alt={item.title} loading="lazy" />
+                      {item.image && <img src={item.image} alt={item.title} loading="lazy" />}
                       <div className="explore-mosaic-overlay">
                         <span className="explore-mosaic-title">{item.title}</span>
                         <span className="explore-mosaic-author">{item.author.full_name}</span>
@@ -302,7 +302,7 @@ export function ExplorePage() {
                         className="explore-product-thumb"
                         onClick={() => setSelectedPost(product)}
                       >
-                        <img src={product.image} alt={product.title} loading="lazy" />
+                        {product.image && <img src={product.image} alt={product.title} loading="lazy" />}
                       </button>
                       <div className="explore-product-body">
                         <h3>{product.title}</h3>
@@ -416,11 +416,13 @@ export function ExplorePage() {
                 <X size={18} />
               </button>
             </div>
-            <img
-              src={selectedPost.image}
-              alt={selectedPost.title}
-              className="feed-post-modal-img"
-            />
+            {selectedPost.image && (
+              <img
+                src={selectedPost.image}
+                alt={selectedPost.title}
+                className="feed-post-modal-img"
+              />
+            )}
             <div className="feed-post-modal-body">
               <h3>{selectedPost.title}</h3>
               {selectedPost.kind === 'product' && (

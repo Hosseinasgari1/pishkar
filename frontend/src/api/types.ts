@@ -106,20 +106,24 @@ export interface EmployerProfileData {
   company_name: string;
 }
 
+export type PortfolioItemKind = 'portfolio' | 'product' | 'blog';
+
 export interface PortfolioItem {
   id: number;
-  kind: 'portfolio' | 'product';
+  kind: PortfolioItemKind;
   title: string;
-  image: string;
+  description?: string;
+  image: string | null;
   price: number | null;
   views_count: number;
   created_at: string;
 }
 
 export interface PortfolioItemCreateInput {
-  kind: 'portfolio' | 'product';
+  kind: PortfolioItemKind;
   title: string;
-  image: File;
+  description?: string;
+  image?: File | null;
   price?: number | null;
 }
 

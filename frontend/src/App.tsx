@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { getNextRequiredRoute, ProtectedRoute } from './auth/ProtectedRoute';
+import { CreateProfileContentPage } from './pages/CreateProfileContentPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EmployerRequestDetailPage } from './pages/EmployerRequestDetailPage';
 import { ExploreJobDetailPage } from './pages/ExploreJobDetailPage';
@@ -112,6 +113,14 @@ export function App() {
             element={
               <ProtectedRoute stage="authenticated">
                 <ProfileSettingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile/content/new"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <CreateProfileContentPage />
               </ProtectedRoute>
             }
           />

@@ -128,11 +128,12 @@ class EmployerProfile(models.Model):
 
 
 class PortfolioItem(models.Model):
-    """Portfolio sample or store product displayed on a user's profile showcase."""
+    """Portfolio sample, store product, or blog article displayed on a user's profile showcase."""
 
     class Kind(models.TextChoices):
         PORTFOLIO = "portfolio", "نمونه کار"
         PRODUCT = "product", "محصول فروشگاهی"
+        BLOG = "blog", "مطلب (وبلاگ)"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -145,7 +146,8 @@ class PortfolioItem(models.Model):
         default=Kind.PORTFOLIO,
     )
     title = models.CharField(max_length=150)
-    image = models.ImageField(upload_to="portfolio/")
+    description = models.TextField(blank=True, default="")
+    image = models.ImageField(upload_to="portfolio/", blank=True, null=True)
     price = models.PositiveBigIntegerField(null=True, blank=True)
     views_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

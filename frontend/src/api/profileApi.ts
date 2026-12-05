@@ -85,14 +85,25 @@ export const profileApi = {
   },
 
   async createPortfolioItem(input: PortfolioItemCreateInput): Promise<PortfolioItem> {
-    const formData = new FormData();
-    formData.append('kind', input.kind);
-    formData.append('title', input.title);
-    formData.append('image', input.image);
-    if (input.price !== undefined && input.price !== null) {
-      formData.append('price', String(input.price));
+    if (input.image instanceof File) {
+      const formData = new FormData();
+      formData.append('kind', input.kind);
+      formData.append('title', input.title);
+      if (input.description) formData.append('description', input.description);
+      formData.append('image', input.image);
+      if (input.price !== undefined && input.price !== null) {
+        formData.append('price', String(input.price));
+      }
+      const { data } = await apiClient.post<PortfolioItem>('/me/portfolio/', formData);
+      return data;
     }
-    const { data } = await apiClient.post<PortfolioItem>('/me/portfolio/', formData);
+
+    const { data } = await apiClient.post<PortfolioItem>('/me/portfolio/', {
+      kind: input.kind,
+      title: input.title,
+      description: input.description || '',
+      ...(input.price !== undefined && input.price !== null ? { price: input.price } : {}),
+    });
     return data;
   },
 

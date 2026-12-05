@@ -110,7 +110,7 @@ export function DashboardPage() {
               className="feed-hprod-card"
             >
               <div className="feed-hprod-thumb">
-                <img src={product.image} alt={product.title} loading="lazy" />
+                {product.image && <img src={product.image} alt={product.title} loading="lazy" />}
               </div>
               <div className="feed-hprod-body">
                 <strong>{product.title}</strong>
@@ -203,9 +203,11 @@ export function DashboardPage() {
         )}
       </header>
 
-      <Link to={`/workers/${post.author.id}`} className="feed-post-media">
-        <img src={post.image} alt={post.title} loading="lazy" />
-      </Link>
+      {post.image && (
+        <Link to={`/workers/${post.author.id}`} className="feed-post-media">
+          <img src={post.image} alt={post.title} loading="lazy" />
+        </Link>
+      )}
 
       <div className="feed-post-footer">
         <p className="feed-post-caption">

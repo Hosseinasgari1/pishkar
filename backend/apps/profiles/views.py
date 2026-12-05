@@ -290,7 +290,7 @@ class SkillCategoryListView(APIView):
 
 class PortfolioListCreateView(APIView):
     permission_classes = [IsAuthenticated]
-    parser_classes = [MultiPartParser, FormParser]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get(self, request):
         items = PortfolioItem.objects.filter(user=request.user)

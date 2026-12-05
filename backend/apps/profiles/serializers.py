@@ -187,7 +187,7 @@ class PortfolioItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PortfolioItem
-        fields = ("id", "kind", "title", "image", "price", "views_count", "created_at")
+        fields = ("id", "kind", "title", "description", "image", "price", "views_count", "created_at")
 
     def get_image(self, obj: PortfolioItem) -> str | None:
         return _abs_media_url(obj.image, self.context.get("request"))
@@ -196,13 +196,27 @@ class PortfolioItemSerializer(serializers.ModelSerializer):
 class PortfolioItemCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = PortfolioItem
-        fields = ("kind", "title", "image", "price")
+        fields = ("kind", "title", "description", "image", "price")
 
     def validate_title(self, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
             raise serializers.ValidationError("عنوان الزامی است.")
         return cleaned
+
+    def validate_description(self, value: str) -> str:
+        return value.strip()
+
+    def validate(self, attrs):
+        kind = attrs.get("kind") or PortfolioItem.Kind.PORTFOLIO
+        image = attrs.get("image")
+        description = (attrs.get("description") or "").strip()
+
+        if kind in (PortfolioItem.Kind.PORTFOLIO, PortfolioItem.Kind.PRODUCT) and not image:
+            raise serializers.ValidationError({"image": "انتخاب تصویر برای این نوع محتوا الزامی است."})
+        if kind == PortfolioItem.Kind.BLOG and not description:
+            raise serializers.ValidationError({"description": "متن مطلب (وبلاگ) الزامی است."})
+        return attrs
 
 
 class WorkerCredentialSerializer(serializers.ModelSerializer):
