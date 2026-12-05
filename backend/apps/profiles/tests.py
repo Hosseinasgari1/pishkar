@@ -195,14 +195,15 @@ class MeAndProfileTests(APITestCase):
         self.assertEqual(res.data["national_code"], "0012345679")
         self.assertEqual(res.data["employer_profile"]["company_name"], "سازه گستر")
 
-        # Duplicate national_code for another user must be rejected
+        # Duplicate national_code for another user is temporarily allowed
         self._authenticate(self.user)
         dup_res = self.client.patch(
             self.profile_url,
-            {"full_name": "کاربر تکراری", "national_code": "0012345679"},
+            {"full_name": "کاربر دوم", "national_code": "0012345679"},
             format="json",
         )
-        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(dup_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(dup_res.data["national_code"], "0012345679")
 
     def test_skills_endpoint_returns_tree_from_fixture(self):
         res = self.client.get(self.skills_url)

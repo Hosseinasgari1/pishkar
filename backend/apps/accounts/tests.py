@@ -313,7 +313,7 @@ class AuthAndOTPTests(APITestCase):
         self.assertEqual(mismatch.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(User.objects.filter(phone="09121110001").exists())
 
-        # Case 2: duplicate national_code already registered in system
+        # Case 2: duplicate national_code on another phone is temporarily allowed
         existing = User.objects.create_user(
             username="0084575948",
             phone="09120009988",
@@ -338,11 +338,22 @@ class AuthAndOTPTests(APITestCase):
                 "registration_token": v2.data["registration_token"],
                 "person_type": "natural",
                 "national_id": "0084575948",
-                "password": "StrongPassword!123",
+                "password": "SecondPassword!123",
             },
             format="json",
         )
-        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(dup_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(dup_res.data["user"]["national_code"], "0084575948")
+        self.assertEqual(dup_res.data["user"]["username"], "09121110002")
+
+        # Both accounts sharing national_code can log in with their respective credentials
+        login2 = self.client.post(
+            self.login_url,
+            {"username": "0084575948", "password": "SecondPassword!123"},
+            format="json",
+        )
+        self.assertEqual(login2.status_code, status.HTTP_200_OK)
+        self.assertEqual(login2.data["user"]["phone"], "09121110002")
 
     @override_settings(DEBUG=True, SMS_BACKEND="console")
     def test_otp_wrong_code_and_max_attempts(self):

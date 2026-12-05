@@ -86,12 +86,6 @@ class ProfileUpdateSerializer(serializers.Serializer):
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
 
-        user = self.context.get("user")
-        dup_qs = Profile.objects.filter(national_code=normalized)
-        if user is not None:
-            dup_qs = dup_qs.exclude(user=user)
-        if dup_qs.exists():
-            raise serializers.ValidationError("این کد ملی قبلاً در سامانه ثبت شده است.")
         return normalized
 
     def validate_legal_national_id(self, value):

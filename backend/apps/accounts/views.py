@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import update_last_login
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -225,33 +226,32 @@ class CompleteRegistrationView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Reject duplicate phone, username, national_code, or legal_national_id
+        # Reject duplicate phone (allow duplicate natural national_code for now)
         if User.objects.filter(phone=phone).exists():
             return Response(
                 {"detail": GENERIC_REGISTER_CONFLICT_MSG},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        is_duplicate_id = User.objects.filter(username__iexact=national_id).exists() or (
-            Profile.objects.filter(legal_national_id=national_id).exists()
-            if person_type == Profile.PersonType.LEGAL
-            else Profile.objects.filter(national_code=national_id).exists()
-        )
-        if is_duplicate_id:
-            dup_msg = (
-                "این شناسه ملی شرکت قبلاً در سیستم ثبت شده است."
-                if person_type == Profile.PersonType.LEGAL
-                else "این کد ملی قبلاً در سیستم ثبت شده است."
-            )
+        if person_type == Profile.PersonType.LEGAL and (
+            User.objects.filter(username__iexact=national_id).exists()
+            or Profile.objects.filter(legal_national_id=national_id).exists()
+        ):
             return Response(
-                {"detail": dup_msg},
+                {"detail": "این شناسه ملی شرکت قبلاً در سیستم ثبت شده است."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        username_candidate = national_id
+        if User.objects.filter(username__iexact=username_candidate).exists():
+            username_candidate = phone
+            if User.objects.filter(username__iexact=username_candidate).exists():
+                username_candidate = f"{national_id}_{phone}"
 
         try:
             with transaction.atomic():
                 user = User.objects.create_user(
-                    username=national_id,
+                    username=username_candidate,
                     phone=phone,
                     password=password,
                     is_active=True,
@@ -351,8 +351,15 @@ class LoginView(APIView):
         username = serializer.validated_data["username"]
         password = serializer.validated_data["password"]
 
-        user = User.objects.filter(username=username).first()
-        if user is None or not user.check_password(password):
+        candidates = (
+            User.objects.filter(
+                Q(username=username) | Q(phone=username) | Q(profile__national_code=username)
+            )
+            .distinct()
+            .order_by("id")
+        )
+        user = next((u for u in candidates if u.check_password(password)), None)
+        if user is None:
             return Response(
                 {"detail": "کد/شناسه ملی یا رمز عبور اشتباه است."},
                 status=status.HTTP_401_UNAUTHORIZED,

@@ -52,7 +52,6 @@ class Profile(models.Model):
     full_name = models.CharField(max_length=150, blank=True, default="")
     national_code = models.CharField(
         max_length=10,
-        unique=True,
         null=True,
         blank=True,
         default=None,
