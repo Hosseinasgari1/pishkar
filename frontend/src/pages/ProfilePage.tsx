@@ -16,7 +16,7 @@ function resolveInitialTab(param: string | null): ShowcaseContentTab {
 export function ProfilePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   const [profile, setProfile] = useState<ProfilePayload | null>(null);
   const [skillsTree, setSkillsTree] = useState<SkillCategoryTree[]>([]);
@@ -96,6 +96,11 @@ export function ProfilePage() {
     }
   };
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
   const displayName =
     profile?.full_name?.trim() ||
     (user?.first_name || user?.last_name
@@ -142,6 +147,7 @@ export function ProfilePage() {
         deletingItemId={deletingItemId}
         onDeleteCredential={(id) => void onDeleteCredential(id)}
         deletingCredentialId={deletingCredId}
+        onLogout={() => void handleLogout()}
       />
     </AppShell>
   );

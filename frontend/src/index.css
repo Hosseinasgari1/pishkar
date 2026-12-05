@@ -5874,3 +5874,31 @@ select {
 .content-kind-card.is-selected strong {
   color: #1d4ed8;
 }
+
+.profile-cover-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.profile-glass-pill-btn {
+  height: 36px;
+  padding: 0 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32rem;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.profile-glass-pill-btn.is-danger {
+  color: #b91c1c;
+}

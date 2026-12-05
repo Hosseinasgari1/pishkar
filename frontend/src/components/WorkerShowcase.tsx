@@ -12,6 +12,7 @@ import {
   Hammer,
   Home,
   Laptop,
+  LogOut,
   Menu,
   Pencil,
   Plus,
@@ -59,6 +60,7 @@ export interface WorkerShowcaseProps {
   deletingItemId?: number | null;
   onDeleteCredential?: (id: number) => void;
   deletingCredentialId?: number | null;
+  onLogout?: () => void;
 }
 
 export type ShowcaseContentTab = 'product' | 'work_cases' | 'blog';
@@ -165,6 +167,7 @@ export function WorkerShowcase({
   deletingItemId,
   onDeleteCredential,
   deletingCredentialId,
+  onLogout,
 }: WorkerShowcaseProps) {
   const isSelf = mode === 'self';
   const [activeShowcaseTab, setActiveShowcaseTab] = useState<ShowcaseContentTab>(initialContentTab);
@@ -255,15 +258,29 @@ export function WorkerShowcase({
           )}
 
           {isSelf ? (
-            <button
-              type="button"
-              className="profile-glass-icon-btn"
-              onClick={() => (onOpenSettings ? onOpenSettings() : onOpenEdit?.('basic'))}
-              aria-label="تنظیمات و منوی کاربری"
-              title="تنظیمات حساب و پروفایل"
-            >
-              <Menu size={20} />
-            </button>
+            <div className="profile-cover-nav-group">
+              {onLogout && (
+                <button
+                  type="button"
+                  className="profile-glass-pill-btn is-danger"
+                  onClick={onLogout}
+                  aria-label="خروج از حساب کاربری"
+                  title="خروج از حساب کاربری"
+                >
+                  <LogOut size={15} />
+                  <span>خروج</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="profile-glass-icon-btn"
+                onClick={() => (onOpenSettings ? onOpenSettings() : onOpenEdit?.('basic'))}
+                aria-label="تنظیمات و منوی کاربری"
+                title="تنظیمات حساب و پروفایل"
+              >
+                <Menu size={20} />
+              </button>
+            </div>
           ) : (
             <span className="showcase-public-badge">
               <Sparkles size={14} />
