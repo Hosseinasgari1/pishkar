@@ -11,6 +11,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NewRequestPage } from './pages/NewRequestPage';
 import { ProfileOnboardingPage } from './pages/ProfileOnboardingPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
 import { RegisterIdentityPage } from './pages/RegisterIdentityPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { RoomChatPage } from './pages/RoomChatPage';
@@ -103,6 +104,14 @@ export function App() {
             element={
               <ProtectedRoute stage="authenticated">
                 <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile/settings"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <ProfileSettingsPage />
               </ProtectedRoute>
             }
           />

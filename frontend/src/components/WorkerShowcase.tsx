@@ -4,13 +4,10 @@ import {
   BadgeCheck,
   Briefcase,
   Building2,
-  Calendar,
-  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Download,
   Eye,
   FileCheck2,
   Globe,
@@ -18,9 +15,8 @@ import {
   Home,
   Image as ImageIcon,
   Laptop,
-  LogOut,
   MapPin,
-  MoreVertical,
+  Menu,
   Pencil,
   Plus,
   ShoppingBag,
@@ -34,7 +30,6 @@ import {
 } from 'lucide-react';
 import {
   PortfolioItem,
-  ProfileStats,
   SkillCategoryChild,
   SkillCategoryTree,
   WorkMode,
@@ -45,23 +40,19 @@ import {
 export interface WorkerShowcaseProps {
   mode: 'self' | 'public';
   displayName: string;
-  headline: string;
   avatar: string | null;
   coverImage: string | null;
   bio: string;
   city: string;
   isPhoneVerified: boolean;
-  isCompleted: boolean;
+  isCompleted?: boolean;
   workerCompleted: boolean;
-  memberSince?: string | null;
   skills: SkillCategoryChild[];
   skillsTree?: SkillCategoryTree[];
   workModes: WorkMode[];
   hasLocation: boolean;
   portfolioItems: PortfolioItem[];
   credentials: WorkerCredential[];
-  stats?: ProfileStats;
-  followersCount?: number;
   isFollowing?: boolean;
   followBusy?: boolean;
   onToggleFollow?: () => void;
@@ -69,7 +60,7 @@ export interface WorkerShowcaseProps {
   publicContextBanner?: React.ReactNode;
   onBack: () => void;
   // Self-mode actions
-  onQuickCoverUpload?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onOpenSettings?: () => void;
   onOpenEdit?: (tab: 'basic' | 'worker') => void;
   onOpenAddItem?: (kind: 'portfolio' | 'product') => void;
   onDeletePortfolioItem?: (id: number) => void;
@@ -77,10 +68,6 @@ export interface WorkerShowcaseProps {
   onOpenAddCredential?: (kind: WorkerCredentialKind) => void;
   onDeleteCredential?: (id: number) => void;
   deletingCredentialId?: number | null;
-  canInstall?: boolean;
-  isInstalled?: boolean;
-  onTriggerInstall?: () => void;
-  onLogout?: () => void;
 }
 
 interface SkillGroup {
@@ -90,13 +77,6 @@ interface SkillGroup {
 
 function formatToman(amount: number): string {
   return `${amount.toLocaleString('fa-IR')} تومان`;
-}
-
-function formatMemberSince(isoDate?: string | null): string {
-  if (!isoDate) return '';
-  const date = new Date(isoDate);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString('fa-IR', { year: 'numeric', month: 'long' });
 }
 
 function renderCategoryIcon(categoryName: string) {
@@ -169,30 +149,25 @@ function categoryToneClass(categoryName: string): string {
 export function WorkerShowcase({
   mode,
   displayName,
-  headline,
   avatar,
   coverImage,
   bio,
   city,
   isPhoneVerified,
-  isCompleted,
   workerCompleted,
-  memberSince,
   skills,
   skillsTree = [],
   workModes,
   hasLocation,
   portfolioItems,
   credentials,
-  stats,
-  followersCount,
   isFollowing,
   followBusy,
   onToggleFollow,
   loadError,
   publicContextBanner,
   onBack,
-  onQuickCoverUpload,
+  onOpenSettings,
   onOpenEdit,
   onOpenAddItem,
   onDeletePortfolioItem,
@@ -200,13 +175,8 @@ export function WorkerShowcase({
   onOpenAddCredential,
   onDeleteCredential,
   deletingCredentialId,
-  canInstall,
-  isInstalled,
-  onTriggerInstall,
-  onLogout,
 }: WorkerShowcaseProps) {
   const isSelf = mode === 'self';
-  const [menuOpen, setMenuOpen] = useState(false);
   const [activeShowcaseTab, setActiveShowcaseTab] = useState<'portfolio' | 'product'>('portfolio');
   const [skillsExpanded, setSkillsExpanded] = useState(false);
   const [lightboxItem, setLightboxItem] = useState<{
@@ -214,20 +184,6 @@ export function WorkerShowcase({
     image: string;
     subtitle?: string;
   } | null>(null);
-
-  const quickCoverInputRef = React.useRef<HTMLInputElement | null>(null);
-  const menuRef = React.useRef<HTMLDivElement | null>(null);
-
-  React.useEffect(() => {
-    if (!menuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [menuOpen]);
 
   const skillGroups = useMemo<SkillGroup[]>(() => {
     const parentNameById = new Map<number, string>();
@@ -283,11 +239,6 @@ export function WorkerShowcase({
 
   const hasOnsite = workModes.includes('onsite');
   const hasRemote = workModes.includes('remote');
-  const memberSinceText = formatMemberSince(memberSince);
-
-  const totalViews =
-    stats?.total_views ?? portfolioItems.reduce((acc, item) => acc + item.views_count, 0);
-  const completedJobsCount = stats?.completed_jobs_count ?? 0;
 
   return (
     <div className="profile-showcase">
@@ -301,136 +252,37 @@ export function WorkerShowcase({
         <div className="profile-cover-scrim" />
 
         <div className="profile-cover-nav">
-          <button
-            type="button"
-            className="profile-glass-icon-btn"
-            onClick={onBack}
-            aria-label="بازگشت"
-            title="بازگشت"
-          >
-            <ChevronRight size={20} />
-          </button>
-
-          {isSelf ? (
-            <div className="profile-menu-anchor" ref={menuRef}>
-              <button
-                type="button"
-                className="profile-glass-icon-btn"
-                onClick={() => setMenuOpen((prev) => !prev)}
-                aria-label="منوی پروفایل"
-                title="گزینه‌های پروفایل"
-              >
-                <MoreVertical size={20} />
-              </button>
-
-              {menuOpen && (
-                <div className="profile-dropdown-menu" role="menu">
-                  {onOpenEdit && (
-                    <>
-                      <button
-                        type="button"
-                        className="profile-dropdown-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onOpenEdit('basic');
-                        }}
-                      >
-                        <Pencil size={15} />
-                        <span>ویرایش پروفایل و کاور</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="profile-dropdown-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onOpenEdit('worker');
-                        }}
-                      >
-                        <Briefcase size={15} />
-                        <span>مهارت‌ها و موقعیت مکانی</span>
-                      </button>
-                    </>
-                  )}
-                  {onOpenAddCredential && (
-                    <button
-                      type="button"
-                      className="profile-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenAddCredential('experience');
-                      }}
-                    >
-                      <Award size={15} />
-                      <span>افزودن سابقه کار یا مدرک</span>
-                    </button>
-                  )}
-                  {onOpenAddItem && (
-                    <button
-                      type="button"
-                      className="profile-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenAddItem(activeShowcaseTab);
-                      }}
-                    >
-                      <Plus size={15} />
-                      <span>
-                        {activeShowcaseTab === 'portfolio' ? 'افزودن نمونه کار' : 'افزودن محصول'}
-                      </span>
-                    </button>
-                  )}
-                  {canInstall && !isInstalled && onTriggerInstall && (
-                    <button
-                      type="button"
-                      className="profile-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onTriggerInstall();
-                      }}
-                    >
-                      <Download size={15} />
-                      <span>نصب اپلیکیشن</span>
-                    </button>
-                  )}
-                  {onLogout && (
-                    <button
-                      type="button"
-                      className="profile-dropdown-item is-danger"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onLogout();
-                      }}
-                    >
-                      <LogOut size={15} />
-                      <span>خروج از حساب</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : null}
-        </div>
-
-        {isSelf && onQuickCoverUpload && (
-          <>
+          {!isSelf ? (
             <button
               type="button"
-              className="profile-cover-change-chip"
-              onClick={() => quickCoverInputRef.current?.click()}
-              title="تغییر تصویر کاور"
+              className="profile-glass-icon-btn"
+              onClick={onBack}
+              aria-label="بازگشت"
+              title="بازگشت"
             >
-              <Camera size={14} />
-              <span>تغییر کاور</span>
+              <ChevronRight size={20} />
             </button>
-            <input
-              ref={quickCoverInputRef}
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              onChange={onQuickCoverUpload}
-            />
-          </>
-        )}
+          ) : (
+            <span aria-hidden="true" />
+          )}
+
+          {isSelf ? (
+            <button
+              type="button"
+              className="profile-glass-icon-btn"
+              onClick={() => (onOpenSettings ? onOpenSettings() : onOpenEdit?.('basic'))}
+              aria-label="تنظیمات و منوی کاربری"
+              title="تنظیمات حساب و پروفایل"
+            >
+              <Menu size={20} />
+            </button>
+          ) : (
+            <span className="showcase-public-badge">
+              <Sparkles size={14} />
+              <span>ویترین نیروی کار</span>
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Hero Identity & Trust Bar */}
@@ -451,40 +303,25 @@ export function WorkerShowcase({
             )}
           </div>
 
-          <div className="profile-header-cta-group">
-            {isSelf ? (
-              <>
-                {onOpenEdit && (
-                  <button
-                    type="button"
-                    className="profile-edit-pill-btn"
-                    onClick={() => onOpenEdit('basic')}
-                  >
-                    <Pencil size={14} />
-                    <span>ویرایش پروفایل</span>
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                {onToggleFollow && (
-                  <button
-                    type="button"
-                    className={isFollowing ? 'showcase-ghost-pill-btn' : 'profile-edit-pill-btn'}
-                    onClick={onToggleFollow}
-                    disabled={followBusy}
-                  >
-                    {isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
-                    <span>{followBusy ? '...' : isFollowing ? 'دنبال شده' : 'دنبال کردن'}</span>
-                  </button>
-                )}
-                <button type="button" className="showcase-ghost-pill-btn" onClick={onBack}>
-                  <ChevronRight size={14} />
-                  <span>بازگشت</span>
+          {!isSelf && (
+            <div className="profile-header-cta-group">
+              {onToggleFollow && (
+                <button
+                  type="button"
+                  className={isFollowing ? 'showcase-ghost-pill-btn' : 'profile-edit-pill-btn'}
+                  onClick={onToggleFollow}
+                  disabled={followBusy}
+                >
+                  {isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
+                  <span>{followBusy ? '...' : isFollowing ? 'دنبال شده' : 'دنبال کردن'}</span>
                 </button>
-              </>
-            )}
-          </div>
+              )}
+              <button type="button" className="showcase-ghost-pill-btn" onClick={onBack}>
+                <ChevronRight size={14} />
+                <span>بازگشت</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {publicContextBanner}
@@ -494,74 +331,6 @@ export function WorkerShowcase({
             <h1 className="profile-display-name">{displayName}</h1>
             <AvailabilityWifiIcon available={workerCompleted} />
           </div>
-          <p className="profile-headline-text">{headline}</p>
-        </div>
-
-        {/* Above-the-Fold Trust & Work-Mode Pills */}
-        <div className="showcase-trust-strip">
-
-          {hasOnsite && (
-            <span className="trust-pill trust-pill--onsite">
-              <MapPin size={13} />
-              <span>حضوری در محل</span>
-            </span>
-          )}
-
-          {hasRemote && (
-            <span className="trust-pill trust-pill--remote">
-              <Globe size={13} />
-              <span>غیرحضوری / آنلاین</span>
-            </span>
-          )}
-
-          {city.trim() && (
-            <span className="trust-pill trust-pill--neutral">
-              <Building2 size={13} />
-              <span>{city.trim()}</span>
-            </span>
-          )}
-
-          {isPhoneVerified && isCompleted && (
-            <span className="trust-pill trust-pill--verified">
-              <CheckCircle2 size={13} />
-              <span>هویت تاییدشده</span>
-            </span>
-          )}
-
-          {memberSinceText && (
-            <span className="trust-pill trust-pill--neutral">
-              <Calendar size={13} />
-              <span>عضو از {memberSinceText}</span>
-            </span>
-          )}
-        </div>
-
-        {/* Quick Stats Snapshot */}
-        <div className="showcase-stats-row">
-          <div className="showcase-stat-box">
-            <strong>{skills.length.toLocaleString('fa-IR')}</strong>
-            <span>تخصص فعال</span>
-          </div>
-          <div className="showcase-stat-box">
-            <strong>{credentials.length.toLocaleString('fa-IR')}</strong>
-            <span>سابقه و مدرک</span>
-          </div>
-          <div className="showcase-stat-box">
-            <strong>{portfolioList.length.toLocaleString('fa-IR')}</strong>
-            <span>نمونه کار</span>
-          </div>
-          <div className="showcase-stat-box">
-            <strong>
-              {(completedJobsCount > 0 ? completedJobsCount : totalViews).toLocaleString('fa-IR')}
-            </strong>
-            <span>{completedJobsCount > 0 ? 'همکاری موفق' : 'بازدید ویترین'}</span>
-          </div>
-          {typeof followersCount === 'number' && (
-            <div className="showcase-stat-box">
-              <strong>{followersCount.toLocaleString('fa-IR')}</strong>
-              <span>دنبال‌کننده</span>
-            </div>
-          )}
         </div>
 
         {/* Bio Block */}

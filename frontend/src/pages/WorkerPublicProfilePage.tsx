@@ -118,12 +118,6 @@ export function WorkerPublicProfilePage() {
     );
   }
 
-  const displayHeadline =
-    worker.headline?.trim() ||
-    (worker.worker_profile.skills?.[0]?.name
-      ? `متخصص ${worker.worker_profile.skills[0].name}`
-      : 'کاربر پیشکار');
-
   const contextBanner = fromRequestId ? (
     <div className="public-context-banner">
       <Briefcase size={15} />
@@ -139,7 +133,6 @@ export function WorkerPublicProfilePage() {
       <WorkerShowcase
         mode="public"
         displayName={worker.full_name || 'کاربر پیشکار'}
-        headline={displayHeadline}
         avatar={worker.avatar}
         coverImage={worker.cover_image}
         bio={worker.bio || ''}
@@ -147,15 +140,12 @@ export function WorkerPublicProfilePage() {
         isPhoneVerified={worker.is_phone_verified}
         isCompleted={worker.is_completed}
         workerCompleted={worker.worker_completed}
-        memberSince={worker.member_since}
         skills={worker.worker_profile.skills || []}
         skillsTree={skillsTree}
         workModes={worker.worker_profile.work_modes || []}
         hasLocation={Boolean(worker.worker_profile.has_location)}
         portfolioItems={worker.portfolio_items || []}
         credentials={worker.credentials || []}
-        stats={worker.stats}
-        followersCount={worker.followers_count}
         isFollowing={worker.is_following}
         followBusy={followBusy}
         onToggleFollow={handleToggleFollow}
