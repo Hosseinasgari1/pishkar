@@ -7,13 +7,10 @@ import {
   CheckCircle2,
   ChevronRight,
   Eye,
-  FileCheck2,
-  Globe,
   Hammer,
   Home,
   Image as ImageIcon,
   Laptop,
-  MapPin,
   Menu,
   Pencil,
   Plus,
@@ -30,9 +27,7 @@ import {
   PortfolioItem,
   SkillCategoryChild,
   SkillCategoryTree,
-  WorkMode,
   WorkerCredential,
-  WorkerCredentialKind,
 } from '../api/types';
 
 export interface WorkerShowcaseProps {
@@ -41,14 +36,11 @@ export interface WorkerShowcaseProps {
   avatar: string | null;
   coverImage: string | null;
   bio: string;
-  city: string;
   isPhoneVerified: boolean;
   isCompleted?: boolean;
   workerCompleted: boolean;
   skills: SkillCategoryChild[];
   skillsTree?: SkillCategoryTree[];
-  workModes: WorkMode[];
-  hasLocation: boolean;
   portfolioItems: PortfolioItem[];
   credentials: WorkerCredential[];
   isFollowing?: boolean;
@@ -63,9 +55,6 @@ export interface WorkerShowcaseProps {
   onOpenAddItem?: (kind: 'portfolio' | 'product') => void;
   onDeletePortfolioItem?: (id: number) => void;
   deletingItemId?: number | null;
-  onOpenAddCredential?: (kind: WorkerCredentialKind) => void;
-  onDeleteCredential?: (id: number) => void;
-  deletingCredentialId?: number | null;
 }
 
 interface SkillGroup {
@@ -150,13 +139,10 @@ export function WorkerShowcase({
   avatar,
   coverImage,
   bio,
-  city,
   isPhoneVerified,
   workerCompleted,
   skills,
   skillsTree = [],
-  workModes,
-  hasLocation,
   portfolioItems,
   credentials,
   isFollowing,
@@ -170,9 +156,6 @@ export function WorkerShowcase({
   onOpenAddItem,
   onDeletePortfolioItem,
   deletingItemId,
-  onOpenAddCredential,
-  onDeleteCredential,
-  deletingCredentialId,
 }: WorkerShowcaseProps) {
   const isSelf = mode === 'self';
   const [activeShowcaseTab, setActiveShowcaseTab] = useState<'portfolio' | 'product'>('portfolio');
@@ -219,18 +202,6 @@ export function WorkerShowcase({
     [portfolioItems]
   );
   const visibleGalleryItems = activeShowcaseTab === 'portfolio' ? portfolioList : productList;
-
-  const experienceList = useMemo(
-    () => credentials.filter((c) => c.kind === 'experience'),
-    [credentials]
-  );
-  const certificateList = useMemo(
-    () => credentials.filter((c) => c.kind === 'certificate'),
-    [credentials]
-  );
-
-  const hasOnsite = workModes.includes('onsite');
-  const hasRemote = workModes.includes('remote');
 
   return (
     <div className="profile-showcase">
@@ -432,133 +403,25 @@ export function WorkerShowcase({
               </div>
             )}
           </section>
-
-          {/* Card 2: Work Modes & Location Coverage */}
-          <section className="showcase-bento-card showcase-bento-card--logistics">
-            <div className="showcase-card-header">
-              <div className="showcase-card-title-wrap">
-                <span className="showcase-card-icon showcase-card-icon--teal">
-                  <MapPin size={16} />
-                </span>
-                <div>
-                  <h2 className="showcase-card-title">نحوه انجام کار و محدوده</h2>
-                  <p className="showcase-card-subtitle">شرایط پذیرش سفارش و موقعیت</p>
-                </div>
-              </div>
-              {isSelf && onOpenEdit && (
-                <button
-                  type="button"
-                  className="showcase-inline-action-btn"
-                  onClick={() => onOpenEdit('worker')}
-                >
-                  <Pencil size={13} />
-                  <span>تنظیم</span>
-                </button>
-              )}
-            </div>
-
-            <div className="logistics-rows">
-              <div className="logistics-row">
-                <span className="logistics-label">شیوه همکاری</span>
-                <div className="logistics-badges">
-                  {hasOnsite && (
-                    <span className="logistics-mode-chip is-onsite">
-                      <MapPin size={13} />
-                      <span>حضوری</span>
-                    </span>
-                  )}
-                  {hasRemote && (
-                    <span className="logistics-mode-chip is-remote">
-                      <Globe size={13} />
-                      <span>غیرحضوری</span>
-                    </span>
-                  )}
-                  {!hasOnsite && !hasRemote && (
-                    <span className="logistics-muted">تعیین نشده</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="logistics-row">
-                <span className="logistics-label">شهر پایه</span>
-                <strong className="logistics-value">{city.trim() || 'ثبت نشده'}</strong>
-              </div>
-
-              <div className="logistics-row">
-                <span className="logistics-label">موقعیت نقشه</span>
-                <span className={`logistics-loc-badge ${hasLocation ? 'is-set' : ''}`}>
-                  {hasLocation ? 'ثبت‌شده روی نقشه ✓' : 'ثبت نشده'}
-                </span>
-              </div>
-
-              <div className="logistics-row">
-                <span className="logistics-label">سوابق ثبت‌شده</span>
-                <strong className="logistics-value">
-                  {experienceList.length.toLocaleString('fa-IR')} سابقه،{' '}
-                  {certificateList.length.toLocaleString('fa-IR')} مدرک
-                </strong>
-              </div>
-            </div>
-          </section>
         </div>
 
-        {/* Dedicated Work History & Certificates Showcase */}
-        <section className="showcase-credentials-section">
-          <div className="showcase-card-header">
-            <div className="showcase-card-title-wrap">
-              <span className="showcase-card-icon showcase-card-icon--indigo">
-                <Award size={16} />
-              </span>
-              <div>
-                <h2 className="showcase-card-title">سوابق کاری، مدارک و گواهینامه‌ها</h2>
-                <p className="showcase-card-subtitle">
-                  پیشینه شغلی، تجربه‌ها و مدارک معتبر
-                </p>
+        {/* Public view only: show registered credentials if any exist */}
+        {!isSelf && credentials.length > 0 && (
+          <section className="showcase-credentials-section">
+            <div className="showcase-card-header">
+              <div className="showcase-card-title-wrap">
+                <span className="showcase-card-icon showcase-card-icon--indigo">
+                  <Award size={16} />
+                </span>
+                <div>
+                  <h2 className="showcase-card-title">سوابق کاری، مدارک و گواهینامه‌ها</h2>
+                  <p className="showcase-card-subtitle">
+                    پیشینه شغلی، تجربه‌ها و مدارک معتبر
+                  </p>
+                </div>
               </div>
             </div>
 
-            {isSelf && onOpenAddCredential && (
-              <button
-                type="button"
-                className="profile-add-item-btn"
-                onClick={() => onOpenAddCredential('experience')}
-              >
-                <Plus size={15} />
-                <span>افزودن سابقه یا مدرک</span>
-              </button>
-            )}
-          </div>
-
-          {credentials.length === 0 ? (
-            <div className="showcase-credentials-empty">
-              <FileCheck2 size={24} />
-              <p>
-                {isSelf
-                  ? 'هنوز سابقه کاری یا مدرکی ثبت نکرده‌اید. افزودن سوابق اعتبار پروفایل شما را بیشتر می‌کند.'
-                  : 'هنوز سابقه یا مدرکی در این پروفایل ثبت نشده است.'}
-              </p>
-              {isSelf && onOpenAddCredential && (
-                <div className="showcase-empty-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => onOpenAddCredential('experience')}
-                  >
-                    <Briefcase size={14} />
-                    <span>ثبت سابقه کار</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => onOpenAddCredential('certificate')}
-                  >
-                    <Award size={14} />
-                    <span>ثبت مدرک / گواهینامه</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
             <div className="credentials-grid">
               {credentials.map((cred) => {
                 const isCert = cred.kind === 'certificate';
@@ -575,18 +438,6 @@ export function WorkerShowcase({
 
                       <div className="credential-card-actions">
                         {cred.period && <span className="credential-period">{cred.period}</span>}
-                        {isSelf && onDeleteCredential && (
-                          <button
-                            type="button"
-                            className="credential-delete-btn"
-                            onClick={() => onDeleteCredential(cred.id)}
-                            disabled={deletingCredentialId === cred.id}
-                            aria-label={`حذف ${cred.title}`}
-                            title="حذف"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
                       </div>
                     </div>
 
@@ -619,8 +470,8 @@ export function WorkerShowcase({
                 );
               })}
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </div>
 
       {/* Portfolio & Products Underline Tabs */}

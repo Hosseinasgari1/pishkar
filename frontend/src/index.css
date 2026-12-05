@@ -2958,7 +2958,7 @@ select {
 
 @media (min-width: 780px) {
   .showcase-bento-grid {
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
   }
 }
@@ -5661,4 +5661,10 @@ select {
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+.settings-editor-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
 }

@@ -1,25 +1,40 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   BadgeCheck,
   Briefcase,
+  Building2,
   Calendar,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
   Eye,
+  FileCheck2,
   LogOut,
+  MapPin,
+  Pencil,
   Phone,
+  Plus,
   ShieldCheck,
+  Sparkles,
+  Trash2,
   User as UserIcon,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { profileApi } from '../api/profileApi';
-import { GeoLocation, ProfilePayload, SkillCategoryTree, WorkMode } from '../api/types';
+import {
+  GeoLocation,
+  ProfilePayload,
+  SkillCategoryTree,
+  WorkMode,
+  WorkerCredentialKind,
+} from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { usePwaInstall } from '../auth/usePwaInstall';
 import { AppShell } from '../components/AppShell';
@@ -35,9 +50,11 @@ interface BasicFormValues {
   company_name: string;
 }
 
+type SettingsView = 'menu' | 'basic' | 'skills';
+
 const WORK_MODE_OPTIONS: { value: WorkMode; label: string }[] = [
-  { value: 'onsite', label: 'حضوری' },
-  { value: 'remote', label: 'غیرحضوری' },
+  { value: 'onsite', label: 'حضوری در محل' },
+  { value: 'remote', label: 'غیرحضوری / آنلاین' },
 ];
 
 function formatMemberSince(isoDate?: string | null): string {
@@ -54,20 +71,26 @@ function formatRoleLabel(role?: string | null): string {
   return 'عضو پیشکار';
 }
 
+function resolveView(param: string | null): SettingsView {
+  if (param === 'skills' || param === 'worker') return 'skills';
+  if (param === 'basic' || param === 'edit') return 'basic';
+  return 'menu';
+}
+
 export function ProfileSettingsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, refreshUser, logout } = useAuth();
   const { canInstall, isInstalled, triggerInstall } = usePwaInstall();
-  const editorRef = useRef<HTMLDivElement | null>(null);
 
   const [profile, setProfile] = useState<ProfilePayload | null>(null);
   const [skillsTree, setSkillsTree] = useState<SkillCategoryTree[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const initialSection = searchParams.get('section') === 'worker' ? 'worker' : 'basic';
-  const [activeSection, setActiveSection] = useState<'basic' | 'worker'>(initialSection);
+  const [activeView, setActiveView] = useState<SettingsView>(() =>
+    resolveView(searchParams.get('section'))
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [savingWorker, setSavingWorker] = useState(false);
@@ -83,6 +106,20 @@ export function ProfileSettingsPage() {
   const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>([]);
   const [selectedWorkModes, setSelectedWorkModes] = useState<WorkMode[]>([]);
   const [locationValue, setLocationValue] = useState<GeoLocation | null>(null);
+
+  // Credential (Work history & Certificates) modal state inside "تنظیمات مهارت‌ها"
+  const [addCredOpen, setAddCredOpen] = useState(false);
+  const [newCredKind, setNewCredKind] = useState<WorkerCredentialKind>('experience');
+  const [newCredTitle, setNewCredTitle] = useState('');
+  const [newCredOrg, setNewCredOrg] = useState('');
+  const [newCredPeriod, setNewCredPeriod] = useState('');
+  const [newCredDesc, setNewCredDesc] = useState('');
+  const [newCredFile, setNewCredFile] = useState<File | null>(null);
+  const [newCredPreview, setNewCredPreview] = useState<string | null>(null);
+  const [creatingCred, setCreatingCred] = useState(false);
+  const [credError, setCredError] = useState<string | null>(null);
+  const [deletingCredId, setDeletingCredId] = useState<number | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; image: string } | null>(null);
 
   const {
     register,
@@ -101,10 +138,7 @@ export function ProfileSettingsPage() {
   });
 
   useEffect(() => {
-    const requested = searchParams.get('section');
-    if (requested === 'worker' || requested === 'basic') {
-      setActiveSection(requested);
-    }
+    setActiveView(resolveView(searchParams.get('section')));
   }, [searchParams]);
 
   const syncProfileState = (prof: ProfilePayload) => {
@@ -158,14 +192,18 @@ export function ProfileSettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const switchSection = (section: 'basic' | 'worker') => {
-    setActiveSection(section);
+  const openView = (view: SettingsView) => {
     setSaveError(null);
     setSaveSuccess(null);
+    setActiveView(view);
     const next = new URLSearchParams(searchParams);
-    next.set('section', section);
+    if (view === 'menu') {
+      next.delete('section');
+    } else {
+      next.set('section', view);
+    }
     setSearchParams(next, { replace: true });
-    editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -231,17 +269,17 @@ export function ProfileSettingsPage() {
     }
   };
 
-  const onSaveWorker = async (e: React.FormEvent) => {
+  const onSaveSkillsAndScope = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaveError(null);
     setSaveSuccess(null);
 
     if (selectedSkillIds.length === 0) {
-      setSaveError('حداقل یک مهارت تخصصی برای فعالیت به عنوان نیروی کار انتخاب کنید.');
+      setSaveError('حداقل یک مهارت تخصصی انتخاب کنید.');
       return;
     }
     if (selectedWorkModes.length === 0) {
-      setSaveError('حداقل یک نوع انجام کار (حضوری یا غیرحضوری) را انتخاب کنید.');
+      setSaveError('حداقل یک شیوه انجام کار (حضوری یا غیرحضوری) را انتخاب کنید.');
       return;
     }
 
@@ -254,11 +292,70 @@ export function ProfileSettingsPage() {
       });
       syncProfileState(updated);
       await refreshUser();
-      setSaveSuccess('مهارت‌ها، نحوه همکاری و موقعیت مکانی با موفقیت ذخیره شد.');
+      setSaveSuccess('مهارت‌ها، نحوه همکاری و محدوده کاری با موفقیت ذخیره شد.');
     } catch (err) {
-      setSaveError(extractApiErrorMessage(err, 'خطا در ذخیره اطلاعات نیروی کار.'));
+      setSaveError(extractApiErrorMessage(err, 'خطا در ذخیره تنظیمات مهارت‌ها.'));
     } finally {
       setSavingWorker(false);
+    }
+  };
+
+  const openAddCredentialModal = (kind: WorkerCredentialKind) => {
+    setNewCredKind(kind);
+    setNewCredTitle('');
+    setNewCredOrg('');
+    setNewCredPeriod('');
+    setNewCredDesc('');
+    setNewCredFile(null);
+    setNewCredPreview(null);
+    setCredError(null);
+    setAddCredOpen(true);
+  };
+
+  const onCreateCredential = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredError(null);
+    if (!newCredTitle.trim()) {
+      setCredError('عنوان سابقه یا مدرک را وارد کنید.');
+      return;
+    }
+    setCreatingCred(true);
+    try {
+      const created = await profileApi.createCredential({
+        kind: newCredKind,
+        title: newCredTitle.trim(),
+        organization: newCredOrg.trim(),
+        period: newCredPeriod.trim(),
+        description: newCredDesc.trim(),
+        document_image: newCredFile,
+      });
+      setProfile((prev) =>
+        prev ? { ...prev, credentials: [created, ...(prev.credentials || [])] } : prev
+      );
+      setAddCredOpen(false);
+    } catch (err) {
+      setCredError(extractApiErrorMessage(err, 'خطا در ثبت سابقه یا مدرک.'));
+    } finally {
+      setCreatingCred(false);
+    }
+  };
+
+  const onDeleteCredential = async (id: number) => {
+    setDeletingCredId(id);
+    try {
+      await profileApi.deleteCredential(id);
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              credentials: (prev.credentials || []).filter((c) => c.id !== id),
+            }
+          : prev
+      );
+    } catch (err) {
+      setSaveError(extractApiErrorMessage(err, 'حذف سابقه یا مدرک انجام نشد.'));
+    } finally {
+      setDeletingCredId(null);
     }
   };
 
@@ -278,6 +375,14 @@ export function ProfileSettingsPage() {
   const memberSinceText = formatMemberSince(profile?.member_since);
   const targetUserId = profile?.id ?? user?.id;
   const isPhoneVerified = Boolean(profile?.is_phone_verified ?? user?.is_phone_verified);
+  const credentials = profile?.credentials || [];
+
+  const headerTitle =
+    activeView === 'skills'
+      ? 'تنظیمات مهارت‌ها'
+      : activeView === 'basic'
+        ? 'ویرایش پروفایل و کاور'
+        : 'تنظیمات و حساب کاربری';
 
   return (
     <AppShell hideTopBar hidePageHeader>
@@ -286,13 +391,12 @@ export function ProfileSettingsPage() {
           <button
             type="button"
             className="settings-back-btn"
-            onClick={() => navigate('/profile')}
-            aria-label="بازگشت به پروفایل"
+            onClick={() => (activeView === 'menu' ? navigate('/profile') : openView('menu'))}
           >
-            <ChevronRight size={20} />
-            <span>بازگشت به پروفایل</span>
+            <ChevronRight size={19} />
+            <span>{activeView === 'menu' ? 'بازگشت به پروفایل' : 'تنظیمات'}</span>
           </button>
-          <h1 className="settings-page-title">تنظیمات و ویرایش حساب</h1>
+          <h1 className="settings-page-title">{headerTitle}</h1>
         </header>
 
         {loadError && <div className="alert-error">{loadError}</div>}
@@ -300,9 +404,9 @@ export function ProfileSettingsPage() {
         {loading ? (
           <div className="profile-showcase-loading">
             <div className="spinner" />
-            <p>در حال بارگذاری تنظیمات حساب...</p>
+            <p>در حال بارگذاری تنظیمات...</p>
           </div>
-        ) : (
+        ) : activeView === 'menu' ? (
           <>
             {/* Account Summary & Verification Status */}
             <section className="settings-account-card">
@@ -357,10 +461,47 @@ export function ProfileSettingsPage() {
               </div>
             </section>
 
-            {/* Quick Account & Tools List (Snapp / Instagram style) */}
-            <section className="settings-menu-card" aria-label="امکانات حساب کاربری">
-              <h2 className="settings-group-heading">مدیریت حساب و ابزارها</h2>
+            {/* Primary Snapp/Instagram Settings Menu */}
+            <section className="settings-menu-card" aria-label="تنظیمات حساب کاربری">
+              <h2 className="settings-group-heading">تنظیمات حساب و پروفایل</h2>
               <div className="settings-menu-list">
+                <button
+                  type="button"
+                  className="settings-menu-row"
+                  onClick={() => openView('skills')}
+                >
+                  <span className="settings-menu-row-main">
+                    <span className="settings-menu-icon is-indigo">
+                      <Sparkles size={17} />
+                    </span>
+                    <span>
+                      <strong>تنظیمات مهارت‌ها</strong>
+                      <small>
+                        ثبت مهارت‌ها ({selectedSkillIds.length.toLocaleString('fa-IR')})، محدوده کاری
+                        و مدارک ({credentials.length.toLocaleString('fa-IR')})
+                      </small>
+                    </span>
+                  </span>
+                  <ChevronLeft size={17} className="settings-menu-chevron" />
+                </button>
+
+                <button
+                  type="button"
+                  className="settings-menu-row"
+                  onClick={() => openView('basic')}
+                >
+                  <span className="settings-menu-row-main">
+                    <span className="settings-menu-icon is-blue">
+                      <Pencil size={17} />
+                    </span>
+                    <span>
+                      <strong>ویرایش پروفایل و کاور</strong>
+                      <small>نام، آواتار، تصویر کاور، شهر و بیوگرافی</small>
+                    </span>
+                  </span>
+                  <ChevronLeft size={17} className="settings-menu-chevron" />
+                </button>
+
                 {targetUserId && (
                   <Link to={`/workers/${targetUserId}`} className="settings-menu-row">
                     <span className="settings-menu-row-main">
@@ -369,7 +510,7 @@ export function ProfileSettingsPage() {
                       </span>
                       <span>
                         <strong>پیش‌نمایش پروفایل از دید کارفرما</strong>
-                        <small>نمایش صفحه عمومی شما بدون شماره تماس</small>
+                        <small>مشاهده نمای عمومی پروفایل شما</small>
                       </span>
                     </span>
                     <ChevronLeft size={17} className="settings-menu-chevron" />
@@ -423,265 +564,6 @@ export function ProfileSettingsPage() {
               </div>
             </section>
 
-            {/* Full Profile & Worker Editor */}
-            <section className="settings-editor-card" ref={editorRef}>
-              <div className="tabs" style={{ marginBottom: '0.9rem' }}>
-                <button
-                  type="button"
-                  className={`tab-btn ${activeSection === 'basic' ? 'is-active' : ''}`}
-                  onClick={() => switchSection('basic')}
-                >
-                  اطلاعات کاربری، آواتار و کاور
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn ${activeSection === 'worker' ? 'is-active' : ''}`}
-                  onClick={() => switchSection('worker')}
-                >
-                  تخصص‌ها و محدوده فعالیت
-                </button>
-              </div>
-
-              {saveError && <div className="alert-error">{saveError}</div>}
-              {saveSuccess && <div className="alert-success">{saveSuccess}</div>}
-
-              {activeSection === 'basic' ? (
-                <form className="form-stack" onSubmit={handleSubmit(onSaveBasic)} noValidate>
-                  <div className="edit-media-row">
-                    <div className="edit-cover-box">
-                      <label className="field-label" htmlFor="settings-cover">
-                        تصویر کاور
-                      </label>
-                      <div className="edit-cover-preview">
-                        {coverPreview ? (
-                          <img src={coverPreview} alt="پیش‌نمایش کاور" />
-                        ) : (
-                          <span>بدون کاور</span>
-                        )}
-                      </div>
-                      <div className="edit-media-actions">
-                        <label htmlFor="settings-cover" className="btn-secondary btn-sm">
-                          انتخاب کاور
-                        </label>
-                        <input
-                          id="settings-cover"
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={handleCoverChange}
-                        />
-                        {coverPreview && (
-                          <button
-                            type="button"
-                            className="btn-ghost-danger btn-sm"
-                            onClick={() => {
-                              setCoverFile(null);
-                              setCoverPreview(null);
-                              setRemoveCoverFlag(true);
-                            }}
-                          >
-                            حذف
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="edit-avatar-box">
-                      <label className="field-label" htmlFor="settings-avatar">
-                        تصویر پروفایل
-                      </label>
-                      <div className="edit-avatar-preview">
-                        {avatarPreview ? (
-                          <img src={avatarPreview} alt="پیش‌نمایش آواتار" />
-                        ) : (
-                          <UserIcon size={28} />
-                        )}
-                      </div>
-                      <div className="edit-media-actions">
-                        <label htmlFor="settings-avatar" className="btn-secondary btn-sm">
-                          انتخاب عکس
-                        </label>
-                        <input
-                          id="settings-avatar"
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={handleAvatarChange}
-                        />
-                        {avatarPreview && (
-                          <button
-                            type="button"
-                            className="btn-ghost-danger btn-sm"
-                            onClick={() => {
-                              setAvatarFile(null);
-                              setAvatarPreview(null);
-                              setRemoveAvatarFlag(true);
-                            }}
-                          >
-                            حذف
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="settings-fullname">
-                      نام و نام خانوادگی *
-                    </label>
-                    <input
-                      id="settings-fullname"
-                      className="input"
-                      {...register('full_name', { required: 'نام و نام خانوادگی الزامی است.' })}
-                    />
-                    {errors.full_name && (
-                      <span className="field-error">{errors.full_name.message}</span>
-                    )}
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="settings-headline">
-                      عنوان شغلی (اختیاری)
-                    </label>
-                    <input
-                      id="settings-headline"
-                      className="input"
-                      placeholder="مثلاً: برق‌کار حرفه‌ای ساختمان"
-                      {...register('headline')}
-                    />
-                  </div>
-
-                  <div className="form-grid-2">
-                    <div className="field">
-                      <label className="field-label" htmlFor="settings-national-code">
-                        {profile?.person_type === 'legal' ? 'شناسه ملی شرکت' : 'کد ملی *'}
-                      </label>
-                      {profile?.person_type === 'legal' ? (
-                        <input
-                          id="settings-national-code"
-                          dir="ltr"
-                          readOnly
-                          value={profile.legal_national_id || ''}
-                          className="input"
-                          style={{ background: '#f8fafc', color: '#475569' }}
-                        />
-                      ) : (
-                        <input
-                          id="settings-national-code"
-                          dir="ltr"
-                          maxLength={10}
-                          className="input"
-                          placeholder="10 رقم"
-                          {...register('national_code', { required: 'کد ملی الزامی است.' })}
-                        />
-                      )}
-                    </div>
-
-                    <div className="field">
-                      <label className="field-label" htmlFor="settings-city">
-                        شهر
-                      </label>
-                      <input id="settings-city" className="input" {...register('city')} />
-                    </div>
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="settings-company">
-                      نام کسب‌وکار یا شرکت (اختیاری)
-                    </label>
-                    <input id="settings-company" className="input" {...register('company_name')} />
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="settings-bio">
-                      معرفی کوتاه (بیوگرافی)
-                    </label>
-                    <textarea
-                      id="settings-bio"
-                      rows={3}
-                      className="textarea"
-                      placeholder="سابقه کاری، کیفیت خدمات و توضیح کوتاه درباره فعالیت خود..."
-                      {...register('bio')}
-                    />
-                  </div>
-
-                  <button type="submit" className="btn-primary btn-full" disabled={isSubmitting}>
-                    {isSubmitting ? 'در حال ذخیره...' : 'ذخیره اطلاعات پروفایل'}
-                  </button>
-                </form>
-              ) : (
-                <form className="form-stack" onSubmit={(e) => void onSaveWorker(e)} noValidate>
-                  <div className="section-box">
-                    <h3 className="section-title">
-                      <Award size={15} /> مهارت‌ها و دسته‌بندی تخصصی *
-                    </h3>
-                    {skillsTree.map((category) => (
-                      <div key={category.id} className="skill-group">
-                        <div className="skill-group-title">{category.name}</div>
-                        <div className="chip-list">
-                          {(category.children.length > 0 ? category.children : [category]).map(
-                            (skill) => {
-                              const checked = selectedSkillIds.includes(skill.id);
-                              return (
-                                <label
-                                  key={skill.id}
-                                  className={`chip-option ${checked ? 'is-checked' : ''}`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => toggleSkill(skill.id)}
-                                  />
-                                  <span>{skill.name}</span>
-                                </label>
-                              );
-                            }
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="section-box">
-                    <h3 className="section-title">نحوه انجام کار *</h3>
-                    <div className="checkbox-row">
-                      {WORK_MODE_OPTIONS.map((mode) => (
-                        <label key={mode.value} className="check-item">
-                          <input
-                            type="checkbox"
-                            checked={selectedWorkModes.includes(mode.value)}
-                            onChange={() => toggleWorkMode(mode.value)}
-                          />
-                          <span>{mode.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <LocationPickerCard
-                    title="موقعیت مکانی روی نقشه (اختیاری)"
-                    lat={locationValue ? String(locationValue.lat) : ''}
-                    lng={locationValue ? String(locationValue.lng) : ''}
-                    showAddressInput={false}
-                    onLocationChange={({ lat, lng }) => {
-                      const parsedLat = Number.parseFloat(lat);
-                      const parsedLng = Number.parseFloat(lng);
-                      if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
-                        setLocationValue({ lat: parsedLat, lng: parsedLng });
-                      } else {
-                        setLocationValue(null);
-                      }
-                    }}
-                  />
-
-                  <button type="submit" className="btn-primary btn-full" disabled={savingWorker}>
-                    {savingWorker ? 'در حال ذخیره...' : 'ذخیره مهارت‌ها و موقعیت'}
-                  </button>
-                </form>
-              )}
-            </section>
-
-            {/* Sign out */}
             <button
               type="button"
               className="settings-logout-btn"
@@ -691,8 +573,531 @@ export function ProfileSettingsPage() {
               <span>خروج از حساب کاربری</span>
             </button>
           </>
+        ) : activeView === 'skills' ? (
+          <div className="settings-editor-stack">
+            {saveError && <div className="alert-error">{saveError}</div>}
+            {saveSuccess && <div className="alert-success">{saveSuccess}</div>}
+
+            {/* Unified Skills + Work Modes + Map Area Form */}
+            <section className="settings-editor-card">
+              <form className="form-stack" onSubmit={(e) => void onSaveSkillsAndScope(e)} noValidate>
+                <div className="section-box">
+                  <h2 className="section-title">
+                    <Sparkles size={15} /> انتخاب و ثبت مهارت‌ها *
+                  </h2>
+                  {skillsTree.map((category) => (
+                    <div key={category.id} className="skill-group">
+                      <div className="skill-group-title">{category.name}</div>
+                      <div className="chip-list">
+                        {(category.children.length > 0 ? category.children : [category]).map(
+                          (skill) => {
+                            const checked = selectedSkillIds.includes(skill.id);
+                            return (
+                              <label
+                                key={skill.id}
+                                className={`chip-option ${checked ? 'is-checked' : ''}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleSkill(skill.id)}
+                                />
+                                <span>{skill.name}</span>
+                              </label>
+                            );
+                          }
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="section-box">
+                  <h2 className="section-title">
+                    <MapPin size={15} /> شیوه همکاری و محدوده کاری *
+                  </h2>
+                  <div className="checkbox-row">
+                    {WORK_MODE_OPTIONS.map((mode) => (
+                      <label key={mode.value} className="check-item">
+                        <input
+                          type="checkbox"
+                          checked={selectedWorkModes.includes(mode.value)}
+                          onChange={() => toggleWorkMode(mode.value)}
+                        />
+                        <span>{mode.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <LocationPickerCard
+                  title="محدوده مکانی و موقعیت روی نقشه (اختیاری)"
+                  lat={locationValue ? String(locationValue.lat) : ''}
+                  lng={locationValue ? String(locationValue.lng) : ''}
+                  showAddressInput={false}
+                  onLocationChange={({ lat, lng }) => {
+                    const parsedLat = Number.parseFloat(lat);
+                    const parsedLng = Number.parseFloat(lng);
+                    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+                      setLocationValue({ lat: parsedLat, lng: parsedLng });
+                    } else {
+                      setLocationValue(null);
+                    }
+                  }}
+                />
+
+                <button type="submit" className="btn-primary btn-full" disabled={savingWorker}>
+                  {savingWorker ? 'در حال ذخیره...' : 'ذخیره مهارت‌ها و محدوده کاری'}
+                </button>
+              </form>
+            </section>
+
+            {/* Skill Credentials & Work History inside Skills Settings */}
+            <section className="settings-editor-card">
+              <div className="showcase-card-header">
+                <div className="showcase-card-title-wrap">
+                  <span className="showcase-card-icon showcase-card-icon--indigo">
+                    <Award size={16} />
+                  </span>
+                  <div>
+                    <h2 className="showcase-card-title">مدارک و سوابق مربوط به مهارت‌ها</h2>
+                    <p className="showcase-card-subtitle">
+                      گواهینامه‌ها و تجربیات کاری برای بررسی کارفرما
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="profile-add-item-btn"
+                  onClick={() => openAddCredentialModal('certificate')}
+                >
+                  <Plus size={15} />
+                  <span>افزودن مدرک یا سابقه</span>
+                </button>
+              </div>
+
+              {credentials.length === 0 ? (
+                <div className="showcase-credentials-empty">
+                  <FileCheck2 size={24} />
+                  <p>هنوز مدرک یا سابقه کاری ثبت نکرده‌اید.</p>
+                  <div className="showcase-empty-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => openAddCredentialModal('certificate')}
+                    >
+                      <Award size={14} />
+                      <span>ثبت مدرک / گواهینامه</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => openAddCredentialModal('experience')}
+                    >
+                      <Briefcase size={14} />
+                      <span>ثبت سابقه کار</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="credentials-grid">
+                  {credentials.map((cred) => {
+                    const isCert = cred.kind === 'certificate';
+                    return (
+                      <article
+                        key={cred.id}
+                        className={`credential-card ${isCert ? 'is-cert' : 'is-exp'}`}
+                      >
+                        <div className="credential-card-top">
+                          <span className={`credential-kind-pill ${isCert ? 'is-cert' : 'is-exp'}`}>
+                            {isCert ? <Award size={13} /> : <Briefcase size={13} />}
+                            <span>{isCert ? 'مدرک / گواهینامه' : 'سابقه کار'}</span>
+                          </span>
+                          <div className="credential-card-actions">
+                            {cred.period && <span className="credential-period">{cred.period}</span>}
+                            <button
+                              type="button"
+                              className="credential-delete-btn"
+                              onClick={() => void onDeleteCredential(cred.id)}
+                              disabled={deletingCredId === cred.id}
+                              aria-label={`حذف ${cred.title}`}
+                              title="حذف"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <h3 className="credential-title">{cred.title}</h3>
+                        {cred.organization && (
+                          <div className="credential-org">
+                            <Building2 size={13} />
+                            <span>{cred.organization}</span>
+                          </div>
+                        )}
+                        {cred.description && <p className="credential-desc">{cred.description}</p>}
+
+                        {cred.document_image && (
+                          <button
+                            type="button"
+                            className="credential-doc-thumb-btn"
+                            onClick={() =>
+                              setPreviewDoc({
+                                title: cred.title,
+                                image: cred.document_image!,
+                              })
+                            }
+                          >
+                            <img src={cred.document_image} alt={cred.title} loading="lazy" />
+                            <span>مشاهده تصویر مدرک</span>
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : (
+          <section className="settings-editor-card">
+            {saveError && <div className="alert-error">{saveError}</div>}
+            {saveSuccess && <div className="alert-success">{saveSuccess}</div>}
+
+            <form className="form-stack" onSubmit={handleSubmit(onSaveBasic)} noValidate>
+              <div className="edit-media-row">
+                <div className="edit-cover-box">
+                  <label className="field-label" htmlFor="settings-cover">
+                    تصویر کاور
+                  </label>
+                  <div className="edit-cover-preview">
+                    {coverPreview ? (
+                      <img src={coverPreview} alt="پیش‌نمایش کاور" />
+                    ) : (
+                      <span>بدون کاور</span>
+                    )}
+                  </div>
+                  <div className="edit-media-actions">
+                    <label htmlFor="settings-cover" className="btn-secondary btn-sm">
+                      انتخاب کاور
+                    </label>
+                    <input
+                      id="settings-cover"
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleCoverChange}
+                    />
+                    {coverPreview && (
+                      <button
+                        type="button"
+                        className="btn-ghost-danger btn-sm"
+                        onClick={() => {
+                          setCoverFile(null);
+                          setCoverPreview(null);
+                          setRemoveCoverFlag(true);
+                        }}
+                      >
+                        حذف
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="edit-avatar-box">
+                  <label className="field-label" htmlFor="settings-avatar">
+                    تصویر پروفایل
+                  </label>
+                  <div className="edit-avatar-preview">
+                    {avatarPreview ? (
+                      <img src={avatarPreview} alt="پیش‌نمایش آواتار" />
+                    ) : (
+                      <UserIcon size={28} />
+                    )}
+                  </div>
+                  <div className="edit-media-actions">
+                    <label htmlFor="settings-avatar" className="btn-secondary btn-sm">
+                      انتخاب عکس
+                    </label>
+                    <input
+                      id="settings-avatar"
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleAvatarChange}
+                    />
+                    {avatarPreview && (
+                      <button
+                        type="button"
+                        className="btn-ghost-danger btn-sm"
+                        onClick={() => {
+                          setAvatarFile(null);
+                          setAvatarPreview(null);
+                          setRemoveAvatarFlag(true);
+                        }}
+                      >
+                        حذف
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="settings-fullname">
+                  نام و نام خانوادگی *
+                </label>
+                <input
+                  id="settings-fullname"
+                  className="input"
+                  {...register('full_name', { required: 'نام و نام خانوادگی الزامی است.' })}
+                />
+                {errors.full_name && (
+                  <span className="field-error">{errors.full_name.message}</span>
+                )}
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="settings-headline">
+                  عنوان شغلی (اختیاری)
+                </label>
+                <input
+                  id="settings-headline"
+                  className="input"
+                  placeholder="مثلاً: برق‌کار حرفه‌ای ساختمان"
+                  {...register('headline')}
+                />
+              </div>
+
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="settings-national-code">
+                    {profile?.person_type === 'legal' ? 'شناسه ملی شرکت' : 'کد ملی *'}
+                  </label>
+                  {profile?.person_type === 'legal' ? (
+                    <input
+                      id="settings-national-code"
+                      dir="ltr"
+                      readOnly
+                      value={profile.legal_national_id || ''}
+                      className="input"
+                      style={{ background: '#f8fafc', color: '#475569' }}
+                    />
+                  ) : (
+                    <input
+                      id="settings-national-code"
+                      dir="ltr"
+                      maxLength={10}
+                      className="input"
+                      placeholder="10 رقم"
+                      {...register('national_code', { required: 'کد ملی الزامی است.' })}
+                    />
+                  )}
+                </div>
+
+                <div className="field">
+                  <label className="field-label" htmlFor="settings-city">
+                    شهر
+                  </label>
+                  <input id="settings-city" className="input" {...register('city')} />
+                </div>
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="settings-company">
+                  نام کسب‌وکار یا شرکت (اختیاری)
+                </label>
+                <input id="settings-company" className="input" {...register('company_name')} />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="settings-bio">
+                  معرفی کوتاه (بیوگرافی)
+                </label>
+                <textarea
+                  id="settings-bio"
+                  rows={3}
+                  className="textarea"
+                  placeholder="سابقه کاری، کیفیت خدمات و توضیح کوتاه درباره فعالیت خود..."
+                  {...register('bio')}
+                />
+              </div>
+
+              <button type="submit" className="btn-primary btn-full" disabled={isSubmitting}>
+                {isSubmitting ? 'در حال ذخیره...' : 'ذخیره اطلاعات پروفایل'}
+              </button>
+            </form>
+          </section>
         )}
       </div>
+
+      {/* Add Credential Modal inside "تنظیمات مهارت‌ها" */}
+      {addCredOpen && (
+        <div
+          className="sheet-backdrop"
+          onClick={() => setAddCredOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="sheet-modal sheet-modal--compact"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="افزودن مدرک یا سابقه مهارت"
+          >
+            <div className="sheet-modal-header">
+              <div>
+                <h2 className="sheet-modal-title">
+                  {newCredKind === 'certificate' ? 'افزودن مدرک یا گواهینامه' : 'افزودن سابقه کاری'}
+                </h2>
+                <p className="sheet-modal-subtitle">
+                  مستندات مهارت برای ارزیابی کارفرما هنگام پذیرش کار
+                </p>
+              </div>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setAddCredOpen(false)}
+                aria-label="بستن"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form className="form-stack" onSubmit={(e) => void onCreateCredential(e)} noValidate>
+              <div className="tabs">
+                <button
+                  type="button"
+                  className={`tab-btn ${newCredKind === 'certificate' ? 'is-active' : ''}`}
+                  onClick={() => setNewCredKind('certificate')}
+                >
+                  مدرک / گواهینامه
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${newCredKind === 'experience' ? 'is-active' : ''}`}
+                  onClick={() => setNewCredKind('experience')}
+                >
+                  سابقه کار
+                </button>
+              </div>
+
+              {credError && <div className="alert-error">{credError}</div>}
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-title">
+                  {newCredKind === 'certificate' ? 'عنوان مدرک یا دوره *' : 'عنوان شغلی / پروژه *'}
+                </label>
+                <input
+                  id="cred-title"
+                  className="input"
+                  placeholder={
+                    newCredKind === 'certificate'
+                      ? 'مثلاً: گواهینامه فنی و حرفه‌ای برق درجه ۱'
+                      : 'مثلاً: تکنسین ارشد تاسیسات ساختمانی'
+                  }
+                  value={newCredTitle}
+                  onChange={(e) => setNewCredTitle(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-org">
+                  {newCredKind === 'certificate'
+                    ? 'مرجع صادرکننده (اختیاری)'
+                    : 'نام شرکت / کارفرما (اختیاری)'}
+                </label>
+                <input
+                  id="cred-org"
+                  className="input"
+                  value={newCredOrg}
+                  onChange={(e) => setNewCredOrg(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-period">
+                  {newCredKind === 'certificate' ? 'سال یا تاریخ صدور (اختیاری)' : 'بازه زمانی (اختیاری)'}
+                </label>
+                <input
+                  id="cred-period"
+                  className="input"
+                  placeholder={newCredKind === 'certificate' ? 'مثلاً: ۱۴۰۲' : 'مثلاً: ۱۳۹۹ تا ۱۴۰۳'}
+                  value={newCredPeriod}
+                  onChange={(e) => setNewCredPeriod(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-desc">
+                  توضیحات تکمیلی (اختیاری)
+                </label>
+                <textarea
+                  id="cred-desc"
+                  className="input textarea"
+                  rows={3}
+                  value={newCredDesc}
+                  onChange={(e) => setNewCredDesc(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="cred-image">
+                  تصویر مدرک یا گواهی (اختیاری)
+                </label>
+                <label htmlFor="cred-image" className="item-upload-dropzone">
+                  {newCredPreview ? (
+                    <img src={newCredPreview} alt="پیش‌نمایش مدرک" className="item-upload-preview" />
+                  ) : (
+                    <div className="item-upload-empty">
+                      <Camera size={24} />
+                      <span>انتخاب تصویر مدرک یا گواهی</span>
+                    </div>
+                  )}
+                </label>
+                <input
+                  id="cred-image"
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setNewCredFile(file);
+                    setNewCredPreview(file ? URL.createObjectURL(file) : null);
+                  }}
+                />
+              </div>
+
+              <button type="submit" className="btn-primary btn-full" disabled={creatingCred}>
+                {creatingCred ? 'در حال ثبت...' : 'ذخیره مدرک یا سابقه'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {previewDoc && (
+        <div
+          className="lightbox-backdrop"
+          onClick={() => setPreviewDoc(null)}
+          role="presentation"
+        >
+          <div className="lightbox-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <button
+              type="button"
+              className="lightbox-close-btn"
+              onClick={() => setPreviewDoc(null)}
+              aria-label="بستن"
+            >
+              <X size={20} />
+            </button>
+            <img src={previewDoc.image} alt={previewDoc.title} className="lightbox-img" />
+            <div className="lightbox-caption">
+              <strong>{previewDoc.title}</strong>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

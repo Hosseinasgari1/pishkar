@@ -136,14 +136,11 @@ export function WorkerPublicProfilePage() {
         avatar={worker.avatar}
         coverImage={worker.cover_image}
         bio={worker.bio || ''}
-        city={worker.city || ''}
         isPhoneVerified={worker.is_phone_verified}
         isCompleted={worker.is_completed}
         workerCompleted={worker.worker_completed}
         skills={worker.worker_profile.skills || []}
         skillsTree={skillsTree}
-        workModes={worker.worker_profile.work_modes || []}
-        hasLocation={Boolean(worker.worker_profile.has_location)}
         portfolioItems={worker.portfolio_items || []}
         credentials={worker.credentials || []}
         isFollowing={worker.is_following}
