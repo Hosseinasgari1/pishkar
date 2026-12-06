@@ -331,10 +331,17 @@ export interface EmployerCandidate {
   responded_at: string | null;
 }
 
+export interface TargetWorkerSummary {
+  id: number;
+  full_name: string;
+  avatar: string | null;
+}
+
 export interface EmployerJobRequest {
   id: number;
   description: string;
   category: { id: number; name: string };
+  target_worker?: TargetWorkerSummary | null;
   metrics: Record<string, string>;
   start_at: string | null;
   workers_needed: number;
@@ -359,6 +366,7 @@ export interface EmployerJobRequest {
 export interface JobRequestWritePayload {
   description: string;
   category: number;
+  target_worker?: number | null;
   metrics?: Record<string, string>;
   start_at?: string | null;
   workers_needed?: number;

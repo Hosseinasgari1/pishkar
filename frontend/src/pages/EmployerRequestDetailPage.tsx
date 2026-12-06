@@ -210,6 +210,13 @@ export function EmployerRequestDetailPage() {
 
           <div className="section-box">
             <h2 className="section-title">جزئیات درخواست</h2>
+            {jobRequest.target_worker && (
+              <div className="direct-order-detail-pill">
+                <Link to={`/workers/${jobRequest.target_worker.id}?request=${jobRequest.id}`}>
+                  سفارش مستقیم به: <strong>{jobRequest.target_worker.full_name}</strong>
+                </Link>
+              </div>
+            )}
             <p style={{ marginTop: 0 }}>{jobRequest.description}</p>
 
             <div className="item-card-meta" style={{ marginBottom: '0.5rem' }}>

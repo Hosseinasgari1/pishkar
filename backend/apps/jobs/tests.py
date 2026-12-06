@@ -699,6 +699,56 @@ class JobsPhase2Tests(APITestCase):
             1,
         )
 
+    def test_direct_targeted_worker_order_invites_only_target_and_blocks_explore(self):
+        target_worker = self.workers[3]
+        bystander_worker = self.workers[0]
+        emp_client = self._auth_client(self.employer)
+        bystander_client = self._auth_client(bystander_worker)
+
+        # Self-targeting must be rejected
+        self_res = emp_client.post(
+            reverse("job-request-list-create"),
+            {
+                "description": "سفارش به خودم",
+                "category": self.programming.id,
+                "target_worker": self.employer.id,
+                "work_modes": ["remote"],
+            },
+            format="json",
+        )
+        self.assertEqual(self_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        create_res = emp_client.post(
+            reverse("job-request-list-create"),
+            {
+                "description": "سفارش مستقیم به متخصص انتخابی",
+                "category": self.programming.id,
+                "target_worker": target_worker.id,
+                "workers_needed": 4,
+                "work_modes": ["remote"],
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(create_res.data["workers_needed"], 1)
+        self.assertEqual(create_res.data["target_worker"]["id"], target_worker.id)
+
+        req_id = create_res.data["id"]
+        search_res = emp_client.post(reverse("job-request-search", args=[req_id]))
+        self.assertEqual(search_res.status_code, status.HTTP_200_OK)
+
+        invites = list(JobInvite.objects.filter(request_id=req_id))
+        self.assertEqual(len(invites), 1)
+        self.assertEqual(invites[0].worker_id, target_worker.id)
+
+        # Other workers must NOT see direct orders in Explore and cannot apply
+        explore_res = bystander_client.get(reverse("job-explore-list"))
+        self.assertEqual(explore_res.status_code, status.HTTP_200_OK)
+        self.assertNotIn(req_id, [item["id"] for item in explore_res.data["results"]])
+
+        apply_res = bystander_client.post(reverse("job-apply", args=[req_id]))
+        self.assertEqual(apply_res.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 class ConcurrentInviteAcceptTests(TransactionTestCase):
     fixtures = ["skill_categories.json", "job_categories.json"]

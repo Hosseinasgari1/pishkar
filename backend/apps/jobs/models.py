@@ -90,6 +90,13 @@ class JobRequest(models.Model):
         on_delete=models.CASCADE,
         related_name="job_requests",
     )
+    target_worker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="targeted_job_requests",
+    )
     description = models.TextField()
     category = models.ForeignKey(
         SkillCategory,

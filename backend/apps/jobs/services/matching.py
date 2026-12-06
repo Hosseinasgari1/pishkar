@@ -87,6 +87,30 @@ def fill_invites(job_request: JobRequest) -> list[JobInvite]:
     batch_size = int(getattr(settings, "JOB_INVITE_BATCH_SIZE", 3))
     ttl_seconds = int(getattr(settings, "JOB_INVITE_TTL_SECONDS", 600))
 
+    if job_request.target_worker_id is not None:
+        target = (
+            User.objects.filter(
+                pk=job_request.target_worker_id,
+                is_active=True,
+                is_phone_verified=True,
+            )
+            .exclude(id=job_request.employer_id)
+            .exclude(job_invites__request=job_request)
+            .first()
+        )
+        if target is None:
+            return []
+        expires_at = timezone.now() + timedelta(seconds=ttl_seconds)
+        return [
+            JobInvite.objects.create(
+                request=job_request,
+                worker=target,
+                round=job_request.current_round,
+                status=JobInvite.Status.PENDING,
+                expires_at=expires_at,
+            )
+        ]
+
     active_count = JobInvite.objects.filter(
         request=job_request,
         status__in=[JobInvite.Status.PENDING, JobInvite.Status.ACCEPTED],
@@ -409,6 +433,7 @@ def match_open_requests_for_worker(worker: User) -> int:
     open_req_ids = list(
         JobRequest.objects.filter(
             status=JobRequest.Status.SEARCHING,
+            target_worker__isnull=True,
             category_id__in=skill_ids,
         )
         .exclude(employer=worker)
@@ -450,6 +475,12 @@ def apply_to_job(job_request_id: int, worker: User) -> JobInvite:
         )
         if job_request.employer_id == worker.id:
             raise JobWorkflowError("امکان اعلام آمادگی برای درخواست ثبت‌شده توسط خودتان وجود ندارد.")
+
+        if (
+            job_request.target_worker_id is not None
+            and job_request.target_worker_id != worker.id
+        ):
+            raise JobWorkflowError("این سفارش کار به‌صورت اختصاصی برای کاربر دیگری ثبت شده است.")
 
         if job_request.status != JobRequest.Status.SEARCHING:
             raise JobWorkflowError("این درخواست کار در حال حاضر فعال نیست.")

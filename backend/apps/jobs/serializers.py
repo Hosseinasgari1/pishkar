@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from apps.jobs.models import (
@@ -10,6 +11,8 @@ from apps.jobs.models import (
     JobRequest,
 )
 from apps.profiles.models import SkillCategory
+
+User = get_user_model()
 
 
 class CategoryMetricSerializer(serializers.ModelSerializer):
@@ -67,6 +70,11 @@ class JobMediaSerializer(serializers.ModelSerializer):
 
 class JobRequestWriteSerializer(serializers.ModelSerializer):
     category = serializers.PrimaryKeyRelatedField(queryset=SkillCategory.objects.all())
+    target_worker = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        required=False,
+        allow_null=True,
+    )
     metrics = serializers.DictField(required=False, default=dict)
     work_mode = serializers.ChoiceField(choices=JobRequest.WorkMode.choices, required=False)
     work_modes = serializers.ListField(
@@ -93,6 +101,7 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
         fields = (
             "description",
             "category",
+            "target_worker",
             "metrics",
             "start_at",
             "workers_needed",
@@ -103,6 +112,11 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
             "lng",
             "address",
         )
+
+    def validate_target_worker(self, user):
+        if user is not None and (not user.is_active or not user.is_phone_verified):
+            raise serializers.ValidationError("این متخصص در حال حاضر فعال نیست.")
+        return user
 
     def validate_description(self, value: str) -> str:
         cleaned = value.strip()
@@ -222,6 +236,23 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
                 {"work_modes": "حداقل یک نحوه انجام کار باید انتخاب شود."}
             )
 
+        target_worker = attrs.get(
+            "target_worker",
+            getattr(self.instance, "target_worker", None),
+        )
+        request = self.context.get("request")
+        if (
+            target_worker is not None
+            and request is not None
+            and getattr(request, "user", None) is not None
+            and target_worker.id == request.user.id
+        ):
+            raise serializers.ValidationError(
+                {"target_worker": "نمی‌توانید برای خودتان سفارش کار مستقیم ثبت کنید."}
+            )
+        if target_worker is not None:
+            attrs["workers_needed"] = 1
+
         attrs["metrics"] = metrics
         return attrs
 
@@ -318,6 +349,7 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
 
 class EmployerJobRequestSerializer(serializers.ModelSerializer):
     category = serializers.SerializerMethodField()
+    target_worker = serializers.SerializerMethodField()
     work_modes = serializers.SerializerMethodField()
     media = JobMediaSerializer(many=True, read_only=True)
     candidates = serializers.SerializerMethodField()
@@ -332,6 +364,7 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
             "id",
             "description",
             "category",
+            "target_worker",
             "metrics",
             "start_at",
             "workers_needed",
@@ -355,6 +388,20 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
 
     def get_category(self, obj: JobRequest) -> dict:
         return {"id": obj.category_id, "name": obj.category.name}
+
+    def get_target_worker(self, obj: JobRequest) -> dict | None:
+        if obj.target_worker_id is None or obj.target_worker is None:
+            return None
+        profile = getattr(obj.target_worker, "profile", None)
+        avatar_url = None
+        if profile and profile.avatar:
+            request = self.context.get("request")
+            avatar_url = request.build_absolute_uri(profile.avatar.url) if request else profile.avatar.url
+        return {
+            "id": obj.target_worker_id,
+            "full_name": (profile.full_name if profile and profile.full_name else "کاربر پیشکار"),
+            "avatar": avatar_url,
+        }
 
     def get_work_modes(self, obj: JobRequest) -> list[str]:
         return _resolve_job_work_modes(obj)

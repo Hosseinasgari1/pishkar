@@ -47,6 +47,7 @@ export interface WorkerShowcaseProps {
   isFollowing?: boolean;
   followBusy?: boolean;
   onToggleFollow?: () => void;
+  onOrderWork?: () => void;
   loadError?: string | null;
   publicContextBanner?: React.ReactNode;
   onBack: () => void;
@@ -155,6 +156,7 @@ export function WorkerShowcase({
   isFollowing,
   followBusy,
   onToggleFollow,
+  onOrderWork,
   loadError,
   publicContextBanner,
   onBack,
@@ -305,6 +307,16 @@ export function WorkerShowcase({
 
           {!isSelf && (
             <div className="profile-header-cta-group">
+              {onOrderWork && (
+                <button
+                  type="button"
+                  className="profile-order-pill-btn"
+                  onClick={onOrderWork}
+                >
+                  <Briefcase size={14} />
+                  <span>سفارش کار</span>
+                </button>
+              )}
               {onToggleFollow && (
                 <button
                   type="button"

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Calendar,
   Clock,
   Image as ImageIcon,
@@ -7,14 +8,22 @@ import {
   Paperclip,
   Plus,
   Send,
+  User as UserIcon,
   Video,
   X,
   Zap,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
-import { JobCategory, JobMediaItem, JobWorkMode } from '../api/types';
+import { profileApi } from '../api/profileApi';
+import {
+  JobCategory,
+  JobMediaItem,
+  JobWorkMode,
+  PublicWorkerProfile,
+} from '../api/types';
+import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
 import { LocationPickerCard } from '../components/IranMapPicker';
 import {
@@ -46,7 +55,24 @@ interface PendingLocalMedia {
 
 export function NewRequestPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const rawTargetParam = searchParams.get('target_worker');
+  const parsedTargetId = rawTargetParam ? Number(rawTargetParam) : NaN;
+  const targetWorkerId =
+    Number.isInteger(parsedTargetId) && parsedTargetId > 0 ? parsedTargetId : null;
+  const preloadedTarget =
+    (location.state as { targetWorker?: PublicWorkerProfile } | null)?.targetWorker ?? null;
+
+  const [targetWorker, setTargetWorker] = useState<PublicWorkerProfile | null>(
+    preloadedTarget && preloadedTarget.id === targetWorkerId ? preloadedTarget : null
+  );
+  const [isLoadingTarget, setIsLoadingTarget] = useState(
+    Boolean(targetWorkerId && (!preloadedTarget || preloadedTarget.id !== targetWorkerId))
+  );
 
   const [categories, setCategories] = useState<JobCategory[]>([]);
   const [isLoadingCats, setIsLoadingCats] = useState(true);
@@ -97,16 +123,98 @@ export function NewRequestPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!targetWorkerId) {
+      setTargetWorker(null);
+      setIsLoadingTarget(false);
+      return;
+    }
+    if (user?.id && targetWorkerId === user.id) {
+      setTargetWorker(null);
+      setIsLoadingTarget(false);
+      setError('نمی‌توانید برای خودتان سفارش کار مستقیم ثبت کنید.');
+      return;
+    }
+    if (preloadedTarget && preloadedTarget.id === targetWorkerId) {
+      setTargetWorker(preloadedTarget);
+      setIsLoadingTarget(false);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingTarget(true);
+    profileApi
+      .getPublicWorkerProfile(targetWorkerId)
+      .then((prof) => {
+        if (!active) return;
+        setTargetWorker(prof);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setTargetWorker(null);
+        setError(extractApiErrorMessage(err, 'بارگذاری اطلاعات متخصص موردنظر ناموفق بود.'));
+      })
+      .finally(() => {
+        if (active) setIsLoadingTarget(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [targetWorkerId, user?.id, preloadedTarget]);
+
+  const displayedCategories = useMemo(() => {
+    if (!targetWorker) return categories;
+    const workerSkillIds = new Set(targetWorker.worker_profile?.skill_ids || []);
+    const matched = categories.filter((cat) => workerSkillIds.has(cat.id));
+    return matched.length > 0 ? matched : categories;
+  }, [categories, targetWorker]);
+
+  useEffect(() => {
+    if (displayedCategories.length === 0) return;
+    if (!displayedCategories.some((cat) => cat.id === Number(categoryId))) {
+      setCategoryId(displayedCategories[0].id);
+    }
+  }, [displayedCategories, categoryId]);
+
   const selectedCategory =
-    categories.find((cat) => cat.id === Number(categoryId)) ?? null;
+    displayedCategories.find((cat) => cat.id === Number(categoryId)) ??
+    categories.find((cat) => cat.id === Number(categoryId)) ??
+    null;
   const supportsRemote = Boolean(selectedCategory?.supports_remote);
   const showLocationBox = workModes.includes('worker_comes');
 
+  const availableWorkModeOptions = useMemo(() => {
+    const baseOptions = WORK_MODE_OPTIONS.filter(
+      (opt) => opt.value !== 'remote' || supportsRemote
+    );
+    if (!targetWorker || !selectedCategory) return baseOptions;
+
+    const setting = targetWorker.worker_profile?.skill_settings?.find(
+      (s) => s.skill_id === selectedCategory.id
+    );
+    if (!setting || setting.work_modes.length === 0) return baseOptions;
+
+    const allowed = new Set<JobWorkMode>();
+    if (setting.work_modes.includes('remote') && supportsRemote) allowed.add('remote');
+    if (setting.work_modes.includes('worker_location')) allowed.add('employer_goes');
+    if (setting.work_modes.includes('employer_location')) allowed.add('worker_comes');
+
+    const filtered = baseOptions.filter((opt) => allowed.has(opt.value));
+    return filtered.length > 0 ? filtered : baseOptions;
+  }, [supportsRemote, targetWorker, selectedCategory]);
+
   useEffect(() => {
-    if (!supportsRemote) {
-      setWorkModes((prev) => prev.filter((m) => m !== 'remote'));
-    }
-  }, [supportsRemote]);
+    const allowedSet = new Set(availableWorkModeOptions.map((opt) => opt.value));
+    setWorkModes((prev) => {
+      const next = prev.filter((m) => allowedSet.has(m));
+      if (!next.includes('worker_comes') && prev.includes('worker_comes')) {
+        setLat('');
+        setLng('');
+        setAddress('');
+      }
+      return next.length === prev.length ? prev : next;
+    });
+  }, [availableWorkModeOptions]);
 
   function toggleWorkMode(mode: JobWorkMode) {
     setWorkModes((prev) => {
@@ -270,9 +378,10 @@ export function NewRequestPage() {
     const payload = {
       description: description.trim(),
       category: Number(categoryId),
+      target_worker: targetWorker ? targetWorker.id : null,
       metrics: {},
       start_at: computedStartAt,
-      workers_needed: workersNeeded,
+      workers_needed: targetWorker ? 1 : workersNeeded,
       is_urgent: false,
       work_modes: workModes,
       lat: showLocationBox ? latVal : null,
@@ -307,11 +416,16 @@ export function NewRequestPage() {
   }
 
   const totalAttachments = totalImages + totalVideos;
+  const targetWorkerDisplayName = targetWorker?.full_name || 'این متخصص';
 
   return (
     <AppShell
-      title="ثبت درخواست کار"
-      subtitle="درخواست خود را بنویسید، فایل ضمیمه کنید و سریع ارسال نمایید"
+      title={targetWorker ? 'سفارش کار مستقیم' : 'ثبت درخواست کار'}
+      subtitle={
+        targetWorker
+          ? `ارسال مستقیم درخواست کار برای ${targetWorkerDisplayName}`
+          : 'درخواست خود را بنویسید، فایل ضمیمه کنید و سریع ارسال نمایید'
+      }
     >
       {error && (
         <div className="alert alert-error" role="alert">
@@ -319,13 +433,45 @@ export function NewRequestPage() {
         </div>
       )}
 
-      {isLoadingCats ? (
+      {isLoadingCats || isLoadingTarget ? (
         <div className="panel-card loading-card">
           <div className="spinner" aria-hidden="true" />
           <p>در حال آماده‌سازی فرم...</p>
         </div>
       ) : (
         <form className="form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+          {targetWorker && (
+            <div className="direct-order-banner-card">
+              <div className="direct-order-worker-row">
+                <div className="direct-order-avatar">
+                  {targetWorker.avatar ? (
+                    <img src={targetWorker.avatar} alt={targetWorkerDisplayName} />
+                  ) : (
+                    <UserIcon size={20} />
+                  )}
+                </div>
+                <div className="direct-order-meta">
+                  <div className="direct-order-title-row">
+                    <strong>{targetWorkerDisplayName}</strong>
+                    {targetWorker.is_phone_verified && (
+                      <BadgeCheck size={15} className="direct-order-verified" />
+                    )}
+                    <span className="pill">سفارش مستقیم</span>
+                  </div>
+                  <p className="direct-order-sub">
+                    این درخواست مستقیماً و به‌صورت اختصاصی فقط برای {targetWorkerDisplayName} ارسال می‌شود.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => navigate('/requests/new', { replace: true })}
+              >
+                تغییر به درخواست عمومی
+              </button>
+            </div>
+          )}
           {/* ۱: باکس متن شبیه تلگرام با دکمه پیوست داخلی */}
           <div className="tg-composer">
             <textarea
@@ -419,10 +565,10 @@ export function NewRequestPage() {
             <h2 className="section-title">گزینه‌های کار</h2>
 
             <div className="form-stack">
-              {categories.length > 1 ? (
+              {displayedCategories.length > 1 ? (
                 <div className="field">
                   <label className="field-label" htmlFor="req-category">
-                    دسته‌بندی
+                    {targetWorker ? `دسته‌بندی (تخصص‌های ${targetWorkerDisplayName})` : 'دسته‌بندی'}
                   </label>
                   <select
                     id="req-category"
@@ -430,7 +576,7 @@ export function NewRequestPage() {
                     value={categoryId}
                     onChange={(e) => setCategoryId(Number(e.target.value))}
                   >
-                    {categories.map((cat) => (
+                    {displayedCategories.map((cat) => (
                       <option key={cat.id} value={cat.id}>
                         {cat.name}
                       </option>
@@ -438,10 +584,10 @@ export function NewRequestPage() {
                   </select>
                 </div>
               ) : (
-                categories[0] && (
+                displayedCategories[0] && (
                   <div className="summary-row" style={{ padding: '0.55rem 0.85rem' }}>
                     <span className="summary-label">دسته‌بندی</span>
-                    <span className="pill">{categories[0].name}</span>
+                    <span className="pill">{displayedCategories[0].name}</span>
                   </div>
                 )
               )}
@@ -449,9 +595,7 @@ export function NewRequestPage() {
               <div className="field">
                 <span className="field-label">نحوه انجام کار (انتخاب چندگانه)</span>
                 <div className="checkbox-row">
-                  {WORK_MODE_OPTIONS.filter(
-                    (opt) => opt.value !== 'remote' || supportsRemote
-                  ).map((opt) => {
+                  {availableWorkModeOptions.map((opt) => {
                     const checked = workModes.includes(opt.value);
                     return (
                       <label
@@ -560,50 +704,57 @@ export function NewRequestPage() {
                 )}
               </div>
 
-              <div className="field">
-                <span className="field-label">تعداد نیرو</span>
-                <div className="inline-controls-row">
-                  <div className="stepper-counter">
-                    <button
-                      type="button"
-                      className="counter-btn"
-                      disabled={workersNeeded <= 1}
-                      onClick={() => {
-                        setShowWorkersLimitNotice(false);
-                        setWorkersNeeded((prev) => Math.max(1, prev - 1));
-                      }}
-                      aria-label="کاهش تعداد"
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <span className="counter-val">{toPersianDigits(workersNeeded)} نفر</span>
-                    <button
-                      type="button"
-                      className={`counter-btn ${workersNeeded >= MAX_WORKERS_FREE_LIMIT ? 'is-at-limit' : ''}`}
-                      onClick={() => {
-                        if (workersNeeded >= MAX_WORKERS_FREE_LIMIT) {
-                          setShowWorkersLimitNotice(true);
-                          return;
-                        }
-                        setShowWorkersLimitNotice(false);
-                        setWorkersNeeded((prev) => Math.min(MAX_WORKERS_FREE_LIMIT, prev + 1));
-                      }}
-                      aria-label="افزایش تعداد"
-                    >
-                      <Plus size={15} />
-                    </button>
+              {!targetWorker ? (
+                <div className="field">
+                  <span className="field-label">تعداد نیرو</span>
+                  <div className="inline-controls-row">
+                    <div className="stepper-counter">
+                      <button
+                        type="button"
+                        className="counter-btn"
+                        disabled={workersNeeded <= 1}
+                        onClick={() => {
+                          setShowWorkersLimitNotice(false);
+                          setWorkersNeeded((prev) => Math.max(1, prev - 1));
+                        }}
+                        aria-label="کاهش تعداد"
+                      >
+                        <Minus size={15} />
+                      </button>
+                      <span className="counter-val">{toPersianDigits(workersNeeded)} نفر</span>
+                      <button
+                        type="button"
+                        className={`counter-btn ${workersNeeded >= MAX_WORKERS_FREE_LIMIT ? 'is-at-limit' : ''}`}
+                        onClick={() => {
+                          if (workersNeeded >= MAX_WORKERS_FREE_LIMIT) {
+                            setShowWorkersLimitNotice(true);
+                            return;
+                          }
+                          setShowWorkersLimitNotice(false);
+                          setWorkersNeeded((prev) => Math.min(MAX_WORKERS_FREE_LIMIT, prev + 1));
+                        }}
+                        aria-label="افزایش تعداد"
+                      >
+                        <Plus size={15} />
+                      </button>
+                    </div>
                   </div>
+                  {showWorkersLimitNotice || workersNeeded >= MAX_WORKERS_FREE_LIMIT ? (
+                    <div className="workers-upgrade-notice" role="status">
+                      حداکثر تعداد نیروی مجاز {toPersianDigits(MAX_WORKERS_FREE_LIMIT)} نفر است؛ برای انتخاب تعداد بیشتر باید حساب کاربری خود را ارتقا دهید.
+                    </div>
+                  ) : (
+                    <span className="field-hint">
+                      حداکثر {toPersianDigits(MAX_WORKERS_FREE_LIMIT)} نفر (برای تعداد بیشتر باید حساب کاربری خود را ارتقا دهید)
+                    </span>
+                  )}
                 </div>
-                {showWorkersLimitNotice || workersNeeded >= MAX_WORKERS_FREE_LIMIT ? (
-                  <div className="workers-upgrade-notice" role="status">
-                    حداکثر تعداد نیروی مجاز {toPersianDigits(MAX_WORKERS_FREE_LIMIT)} نفر است؛ برای انتخاب تعداد بیشتر باید حساب کاربری خود را ارتقا دهید.
-                  </div>
-                ) : (
-                  <span className="field-hint">
-                    حداکثر {toPersianDigits(MAX_WORKERS_FREE_LIMIT)} نفر (برای تعداد بیشتر باید حساب کاربری خود را ارتقا دهید)
-                  </span>
-                )}
-              </div>
+              ) : (
+                <div className="summary-row" style={{ padding: '0.55rem 0.85rem' }}>
+                  <span className="summary-label">گیرنده سفارش</span>
+                  <span className="pill">{targetWorkerDisplayName} (سفارش اختصاصی)</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -632,7 +783,13 @@ export function NewRequestPage() {
             disabled={isSubmitting}
           >
             <Send size={18} />
-            <span>{isSubmitting ? 'در حال ثبت و ارسال درخواست...' : 'درخواست کار'}</span>
+            <span>
+              {isSubmitting
+                ? 'در حال ثبت و ارسال درخواست...'
+                : targetWorker
+                  ? `ارسال مستقیم سفارش برای ${targetWorkerDisplayName}`
+                  : 'درخواست کار'}
+            </span>
           </button>
         </form>
       )}

@@ -89,6 +89,13 @@ export function WorkerPublicProfilePage() {
     }
   };
 
+  const handleOrderWork = () => {
+    if (!worker) return;
+    navigate(`/requests/new?target_worker=${worker.id}`, {
+      state: { targetWorker: worker },
+    });
+  };
+
   if (loading) {
     return (
       <AppShell hideTopBar hidePageHeader flush>
@@ -146,6 +153,7 @@ export function WorkerPublicProfilePage() {
         isFollowing={worker.is_following}
         followBusy={followBusy}
         onToggleFollow={handleToggleFollow}
+        onOrderWork={handleOrderWork}
         publicContextBanner={contextBanner}
         onBack={handleBack}
       />

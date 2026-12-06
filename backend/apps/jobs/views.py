@@ -40,7 +40,11 @@ from apps.profiles.models import SkillCategory, WorkerProfile
 
 def _employer_request_queryset():
     return (
-        JobRequest.objects.select_related("category")
+        JobRequest.objects.select_related(
+            "category",
+            "target_worker",
+            "target_worker__profile",
+        )
         .prefetch_related(
             "media",
             Prefetch(
@@ -93,7 +97,7 @@ class JobRequestListCreateView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):
-        serializer = JobRequestWriteSerializer(data=request.data)
+        serializer = JobRequestWriteSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         job_request = JobRequest.objects.create(
             employer=request.user,
@@ -139,6 +143,7 @@ class JobRequestDetailView(APIView):
                 job_request,
                 data=request.data,
                 partial=True,
+                context={"request": request},
             )
             serializer.is_valid(raise_exception=True)
             for attr, val in serializer.validated_data.items():
@@ -378,7 +383,10 @@ class ExploreJobsListView(APIView):
         worker_skill_ids, worker_completed = _worker_skill_context(request.user)
 
         qs = (
-            JobRequest.objects.filter(status=JobRequest.Status.SEARCHING)
+            JobRequest.objects.filter(
+                status=JobRequest.Status.SEARCHING,
+                target_worker__isnull=True,
+            )
             .exclude(employer=request.user)
             .select_related("category")
             .prefetch_related("media")
@@ -448,6 +456,14 @@ class ExploreJobDetailView(APIView):
         if job_request.employer_id == request.user.id:
             return Response(
                 {"detail": "این درخواست متعلق به خودتان است."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if (
+            job_request.target_worker_id is not None
+            and job_request.target_worker_id != request.user.id
+        ):
+            return Response(
+                {"detail": "این سفارش کار اختصاصی است."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -522,7 +538,10 @@ class ExploreJobsListView(APIView):
         worker_skill_ids, worker_completed = _worker_skill_context(request.user)
 
         qs = (
-            JobRequest.objects.filter(status=JobRequest.Status.SEARCHING)
+            JobRequest.objects.filter(
+                status=JobRequest.Status.SEARCHING,
+                target_worker__isnull=True,
+            )
             .exclude(employer=request.user)
             .select_related("category")
             .prefetch_related("media")
@@ -592,6 +611,14 @@ class ExploreJobDetailView(APIView):
         if job_request.employer_id == request.user.id:
             return Response(
                 {"detail": "این درخواست متعلق به خودتان است."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if (
+            job_request.target_worker_id is not None
+            and job_request.target_worker_id != request.user.id
+        ):
+            return Response(
+                {"detail": "این سفارش کار اختصاصی است."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
