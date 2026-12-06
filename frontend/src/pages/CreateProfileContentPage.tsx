@@ -3,7 +3,6 @@ import {
   Briefcase,
   Camera,
   ChevronRight,
-  FileText,
   FolderKanban,
   ShoppingBag,
 } from 'lucide-react';
@@ -13,7 +12,7 @@ import { profileApi } from '../api/profileApi';
 import { AppShell } from '../components/AppShell';
 import { toAsciiDigits } from '../components/validation';
 
-type ContentCategory = 'product' | 'work_case' | 'blog';
+type ContentCategory = 'product' | 'work_case';
 type WorkCaseKind = 'portfolio' | 'experience';
 
 export function CreateProfileContentPage() {
@@ -86,28 +85,6 @@ export function CreateProfileContentPage() {
       return;
     }
 
-    if (category === 'blog') {
-      if (!description.trim()) {
-        setError('متن مطلب را وارد کنید.');
-        return;
-      }
-      setSubmitting(true);
-      try {
-        await profileApi.createPortfolioItem({
-          kind: 'blog',
-          title: title.trim(),
-          description: description.trim(),
-          image: imageFile,
-        });
-        navigate('/profile?tab=blog', { replace: true });
-      } catch (err) {
-        setError(extractApiErrorMessage(err, 'انتشار مطلب با خطا مواجه شد.'));
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
     // Work Case -> portfolio sample or work experience
     if (workCaseKind === 'portfolio') {
       if (!imageFile) {
@@ -168,20 +145,10 @@ export function CreateProfileContentPage() {
           <h1 className="settings-page-title">افزودن محتوای پروفایل</h1>
         </header>
 
-        {/* 3 Content Type Selector Cards */}
+        {/* 2 Content Type Selector Cards */}
         <section className="settings-editor-card">
           <h2 className="settings-group-heading">نوع محتوا را انتخاب کنید</h2>
           <div className="content-kind-grid">
-            <button
-              type="button"
-              className={`content-kind-card ${category === 'product' ? 'is-selected' : ''}`}
-              onClick={() => handleCategoryChange('product')}
-            >
-              <ShoppingBag size={22} />
-              <strong>محصول فروشگاهی</strong>
-              <small>کالا یا تجهیزات قابل فروش</small>
-            </button>
-
             <button
               type="button"
               className={`content-kind-card ${category === 'work_case' ? 'is-selected' : ''}`}
@@ -194,12 +161,12 @@ export function CreateProfileContentPage() {
 
             <button
               type="button"
-              className={`content-kind-card ${category === 'blog' ? 'is-selected' : ''}`}
-              onClick={() => handleCategoryChange('blog')}
+              className={`content-kind-card ${category === 'product' ? 'is-selected' : ''}`}
+              onClick={() => handleCategoryChange('product')}
             >
-              <FileText size={22} />
-              <strong>مطلب (وبلاگ)</strong>
-              <small>مقاله، تجربه یا آموزش</small>
+              <ShoppingBag size={22} />
+              <strong>محصول فروشگاهی</strong>
+              <small>کالا یا تجهیزات قابل فروش</small>
             </button>
           </div>
         </section>
@@ -238,11 +205,9 @@ export function CreateProfileContentPage() {
               <label className="field-label" htmlFor="content-title">
                 {category === 'product'
                   ? 'نام محصول *'
-                  : category === 'blog'
-                    ? 'عنوان مطلب *'
-                    : isExperience
-                      ? 'عنوان شغلی / پروژه *'
-                      : 'عنوان نمونه‌کار *'}
+                  : isExperience
+                    ? 'عنوان شغلی / پروژه *'
+                    : 'عنوان نمونه‌کار *'}
               </label>
               <input
                 id="content-title"
@@ -250,11 +215,9 @@ export function CreateProfileContentPage() {
                 placeholder={
                   category === 'product'
                     ? 'مثلاً: کلید هوشمند لمسی وای‌فای'
-                    : category === 'blog'
-                      ? 'مثلاً: ۵ نکته مهم در نگهداری تاسیسات ساختمان'
-                      : isExperience
-                        ? 'مثلاً: تکنسین ارشد تاسیسات برج سپهر'
-                        : 'مثلاً: طراحی و اجرای تابلو برق سه فاز'
+                    : isExperience
+                      ? 'مثلاً: تکنسین ارشد تاسیسات برج سپهر'
+                      : 'مثلاً: طراحی و اجرای تابلو برق سه فاز'
                 }
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -308,17 +271,13 @@ export function CreateProfileContentPage() {
 
             <div className="field">
               <label className="field-label" htmlFor="content-desc">
-                {category === 'blog' ? 'متن مطلب *' : 'توضیحات (اختیاری)'}
+                توضیحات (اختیاری)
               </label>
               <textarea
                 id="content-desc"
-                rows={category === 'blog' ? 6 : 3}
+                rows={3}
                 className="input textarea"
-                placeholder={
-                  category === 'blog'
-                    ? 'متن کامل مقاله، راهنما یا یادداشت تخصصی خود را بنویسید...'
-                    : 'توضیح کوتاه درباره ویژگی‌ها یا جزئیات انجام کار...'
-                }
+                placeholder="توضیح کوتاه درباره ویژگی‌ها یا جزئیات انجام کار..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />

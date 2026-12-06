@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Eye,
-  FileText,
   FolderKanban,
   Hammer,
   Home,
@@ -52,7 +51,7 @@ export interface WorkerShowcaseProps {
   publicContextBanner?: React.ReactNode;
   onBack: () => void;
   // Self-mode actions
-  initialContentTab?: 'product' | 'work_cases' | 'blog';
+  initialContentTab?: 'product' | 'work_cases';
   onOpenSettings?: () => void;
   onOpenEdit?: (tab: 'basic' | 'worker') => void;
   onCreateContent?: () => void;
@@ -63,7 +62,7 @@ export interface WorkerShowcaseProps {
   onLogout?: () => void;
 }
 
-export type ShowcaseContentTab = 'product' | 'work_cases' | 'blog';
+export type ShowcaseContentTab = 'product' | 'work_cases';
 
 interface SkillGroup {
   categoryName: string;
@@ -216,10 +215,6 @@ export function WorkerShowcase({
   );
   const productList = useMemo(
     () => portfolioItems.filter((item) => item.kind === 'product'),
-    [portfolioItems]
-  );
-  const blogList = useMemo(
-    () => portfolioItems.filter((item) => item.kind === 'blog'),
     [portfolioItems]
   );
   const experienceList = useMemo(
@@ -509,7 +504,7 @@ export function WorkerShowcase({
         )}
       </div>
 
-      {/* Three Content Tabs (no item counts on labels) */}
+      {/* Two Content Tabs (no item counts on labels) */}
       <div className="profile-tabs-bar" role="tablist">
         <button
           type="button"
@@ -531,17 +526,6 @@ export function WorkerShowcase({
         >
           <ShoppingBag size={17} />
           <span>محصولات فروشگاهی</span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeShowcaseTab === 'blog'}
-          className={`profile-tab-btn ${activeShowcaseTab === 'blog' ? 'is-active' : ''}`}
-          onClick={() => setActiveShowcaseTab('blog')}
-        >
-          <FileText size={17} />
-          <span>مطالب</span>
         </button>
       </div>
 
@@ -726,90 +710,6 @@ export function WorkerShowcase({
             </div>
           )
         )}
-
-        {activeShowcaseTab === 'blog' && (
-          blogList.length === 0 ? (
-            <div className="profile-empty-minimal">
-              <FileText size={24} />
-              <span>هنوز مطلبی منتشر نشده است.</span>
-            </div>
-          ) : (
-            <div className="blog-cards-list">
-              {blogList.map((post) => (
-                <article key={post.id} className="blog-card">
-                  {post.image && (
-                    <button
-                      type="button"
-                      className="blog-card-thumb"
-                      onClick={() =>
-                        setLightboxItem({
-                          title: post.title,
-                          image: post.image,
-                          description: post.description || undefined,
-                        })
-                      }
-                    >
-                      <img src={post.image} alt={post.title} loading="lazy" />
-                    </button>
-                  )}
-                  <div className="blog-card-body">
-                    <div className="blog-card-head">
-                      <h3
-                        className="blog-card-title"
-                        onClick={() =>
-                          setLightboxItem({
-                            title: post.title,
-                            image: post.image,
-                            description: post.description || undefined,
-                          })
-                        }
-                      >
-                        {post.title}
-                      </h3>
-                      {isSelf && onDeletePortfolioItem && (
-                        <button
-                          type="button"
-                          className="credential-delete-btn"
-                          onClick={() => onDeletePortfolioItem(post.id)}
-                          disabled={deletingItemId === post.id}
-                          aria-label={`حذف ${post.title}`}
-                          title="حذف"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                    {post.description && (
-                      <p className="blog-card-excerpt">{post.description}</p>
-                    )}
-                    <div className="blog-card-footer">
-                      <span className="blog-card-date">
-                        {new Date(post.created_at).toLocaleDateString('fa-IR', {
-                          year: 'numeric',
-                          month: 'long',
-                          day: 'numeric',
-                        })}
-                      </span>
-                      <button
-                        type="button"
-                        className="blog-read-more-btn"
-                        onClick={() =>
-                          setLightboxItem({
-                            title: post.title,
-                            image: post.image,
-                            description: post.description || undefined,
-                          })
-                        }
-                      >
-                        مطالعه مطلب
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )
-        )}
       </div>
 
       {/* Floating Action Button for Creating Profile Content */}
@@ -818,14 +718,14 @@ export function WorkerShowcase({
           type="button"
           className="profile-fab-btn"
           onClick={onCreateContent}
-          aria-label="افزودن محصول، مطلب یا پرونده کاری"
-          title="افزودن محتوای جدید"
+          aria-label="افزودن پرونده کاری یا محصول"
+          title="افزودن پرونده کاری یا محصول"
         >
           <Plus size={24} />
         </button>
       )}
 
-      {/* Lightbox Image / Article Reader Modal */}
+      {/* Lightbox Image Preview Modal */}
       {lightboxItem && (
         <div
           className="lightbox-backdrop"

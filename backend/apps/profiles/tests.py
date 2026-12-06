@@ -295,30 +295,17 @@ class MeAndProfileTests(APITestCase):
                 self.assertEqual(len(after_res.data["portfolio_items"]), 1)
                 self.assertEqual(after_res.data["portfolio_items"][0]["kind"], "product")
 
-                # Blog article without image works via JSON; empty description fails
-                bad_blog = self.client.post(
-                    portfolio_url,
-                    {"kind": "blog", "title": "نکات ایمنی برق", "description": ""},
-                    format="json",
-                )
-                self.assertEqual(bad_blog.status_code, status.HTTP_400_BAD_REQUEST)
-
-                blog_res = self.client.post(
+                # Discontinued blog/article kind must be rejected
+                discontinued_blog = self.client.post(
                     portfolio_url,
                     {
                         "kind": "blog",
-                        "title": "نکات ایمنی سیم‌کشی ساختمان",
-                        "description": "همیشه از فیوز محافظ جان استاندارد استفاده کنید.",
+                        "title": "نکات ایمنی برق",
+                        "description": "محتوای وبلاگی حذف شده است.",
                     },
                     format="json",
                 )
-                self.assertEqual(blog_res.status_code, status.HTTP_201_CREATED)
-                self.assertEqual(blog_res.data["kind"], "blog")
-                self.assertIsNone(blog_res.data["image"])
-                self.assertEqual(
-                    blog_res.data["description"],
-                    "همیشه از فیوز محافظ جان استاندارد استفاده کنید.",
-                )
+                self.assertEqual(discontinued_blog.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_credentials_crud_and_public_worker_profile_privacy(self):
         self._authenticate(self.user)

@@ -9,7 +9,6 @@ import { ShowcaseContentTab, WorkerShowcase } from '../components/WorkerShowcase
 
 function resolveInitialTab(param: string | null): ShowcaseContentTab {
   if (param === 'product') return 'product';
-  if (param === 'blog') return 'blog';
   return 'work_cases';
 }
 

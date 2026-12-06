@@ -324,12 +324,9 @@ class PortfolioItemCreateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         kind = attrs.get("kind") or PortfolioItem.Kind.PORTFOLIO
         image = attrs.get("image")
-        description = (attrs.get("description") or "").strip()
 
         if kind in (PortfolioItem.Kind.PORTFOLIO, PortfolioItem.Kind.PRODUCT) and not image:
             raise serializers.ValidationError({"image": "انتخاب تصویر برای این نوع محتوا الزامی است."})
-        if kind == PortfolioItem.Kind.BLOG and not description:
-            raise serializers.ValidationError({"description": "متن مطلب (وبلاگ) الزامی است."})
         return attrs
 
 

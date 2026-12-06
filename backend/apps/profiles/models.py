@@ -166,12 +166,11 @@ class EmployerProfile(models.Model):
 
 
 class PortfolioItem(models.Model):
-    """Portfolio sample, store product, or blog article displayed on a user's profile showcase."""
+    """Portfolio sample or store product displayed on a user's profile showcase."""
 
     class Kind(models.TextChoices):
         PORTFOLIO = "portfolio", "نمونه کار"
         PRODUCT = "product", "محصول فروشگاهی"
-        BLOG = "blog", "مطلب (وبلاگ)"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

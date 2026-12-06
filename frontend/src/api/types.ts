@@ -123,7 +123,7 @@ export interface EmployerProfileData {
   company_name: string;
 }
 
-export type PortfolioItemKind = 'portfolio' | 'product' | 'blog';
+export type PortfolioItemKind = 'portfolio' | 'product';
 
 export interface PortfolioItem {
   id: number;
