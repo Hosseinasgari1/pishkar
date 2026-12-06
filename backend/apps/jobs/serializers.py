@@ -122,6 +122,10 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
     def validate_workers_needed(self, value: int) -> int:
         if value < 1:
             raise serializers.ValidationError("تعداد نیروی مورد نیاز باید حداقل ۱ نفر باشد.")
+        if value > 10:
+            raise serializers.ValidationError(
+                "حداکثر تعداد نیروی مجاز در حساب عادی ۱۰ نفر است؛ برای تعداد بیشتر حساب کاربری خود را ارتقا دهید."
+            )
         return value
 
     def validate_lat(self, value: Decimal | None) -> Decimal | None:

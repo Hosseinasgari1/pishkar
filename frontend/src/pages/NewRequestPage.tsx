@@ -19,9 +19,9 @@ import { AppShell } from '../components/AppShell';
 import { LocationPickerCard } from '../components/IranMapPicker';
 import {
   dateToJalali,
-  formatJalaliDisplay,
   JalaliDate,
   jalaliToDate,
+  PERSIAN_MONTH_NAMES,
   toPersianDigits,
 } from '../components/jalali';
 import { WORK_MODE_OPTIONS } from '../components/jobLabels';
@@ -35,6 +35,7 @@ const MAX_IMAGES = 5;
 const MAX_VIDEOS = 1;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_WORKERS_FREE_LIMIT = 10;
 
 interface PendingLocalMedia {
   localId: string;
@@ -59,10 +60,11 @@ export function NewRequestPage() {
   const [workModes, setWorkModes] = useState<JobWorkMode[]>([]);
   const [startDate, setStartDate] = useState<JalaliDate | null>(null);
   const [startTime, setStartTime] = useState<TimeValue | null>(null);
+  const [startNow, setStartNow] = useState(false);
   const [isDateModalOpen, setIsDateModalOpen] = useState(false);
   const [isTimeModalOpen, setIsTimeModalOpen] = useState(false);
   const [workersNeeded, setWorkersNeeded] = useState(1);
-  const [isUrgent, setIsUrgent] = useState(false);
+  const [showWorkersLimitNotice, setShowWorkersLimitNotice] = useState(false);
 
   const [address, setAddress] = useState('');
   const [lat, setLat] = useState('');
@@ -256,7 +258,9 @@ export function NewRequestPage() {
     setIsSubmitting(true);
 
     let computedStartAt: string | null = null;
-    if (startDate || startTime) {
+    if (startNow) {
+      computedStartAt = new Date().toISOString();
+    } else if (startDate || startTime) {
       const targetDate = startDate ?? dateToJalali(new Date());
       const targetHour = startTime ? startTime.hour : 9;
       const targetMinute = startTime ? startTime.minute : 0;
@@ -269,7 +273,7 @@ export function NewRequestPage() {
       metrics: {},
       start_at: computedStartAt,
       workers_needed: workersNeeded,
-      is_urgent: isUrgent,
+      is_urgent: false,
       work_modes: workModes,
       lat: showLocationBox ? latVal : null,
       lng: showLocationBox ? lngVal : null,
@@ -468,103 +472,137 @@ export function NewRequestPage() {
 
               <div className="field">
                 <span className="field-label">زمان شروع کار (اختیاری)</span>
-                <div className="form-grid-2">
-                  <div className="picker-box">
-                    <button
-                      type="button"
-                      className="picker-box-trigger"
-                      onClick={() => setIsDateModalOpen(true)}
-                    >
-                      <span className="picker-box-icon">
-                        <Calendar size={17} />
-                      </span>
-                      <div>
-                        <span className="picker-box-label">تاریخ شروع</span>
-                        <span
-                          className={`picker-box-value ${!startDate ? 'picker-box-placeholder' : ''}`}
+                <div className="start-time-row">
+                  {!startNow && (
+                    <div className="datetime-compact-group">
+                      <div className="datetime-compact-cell">
+                        <button
+                          type="button"
+                          className="datetime-compact-trigger"
+                          onClick={() => setIsDateModalOpen(true)}
                         >
-                          {startDate ? formatJalaliDisplay(startDate) : 'انتخاب تاریخ'}
-                        </span>
+                          <span className="datetime-compact-icon">
+                            <Calendar size={15} />
+                          </span>
+                          <span
+                            className={`datetime-compact-trigger-text ${!startDate ? 'datetime-compact-trigger-placeholder' : ''}`}
+                          >
+                            {startDate
+                              ? `${toPersianDigits(startDate.day)} ${PERSIAN_MONTH_NAMES[startDate.month - 1]} ${toPersianDigits(startDate.year)}`
+                              : 'تاریخ شروع'}
+                          </span>
+                        </button>
+                        {startDate && (
+                          <button
+                            type="button"
+                            className="datetime-compact-clear"
+                            onClick={() => setStartDate(null)}
+                            aria-label="پاک کردن تاریخ"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
                       </div>
-                    </button>
-                    {startDate && (
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm"
-                        onClick={() => setStartDate(null)}
-                        aria-label="پاک کردن تاریخ"
-                      >
-                        <X size={15} />
-                      </button>
-                    )}
-                  </div>
 
-                  <div className="picker-box">
-                    <button
-                      type="button"
-                      className="picker-box-trigger"
-                      onClick={() => setIsTimeModalOpen(true)}
-                    >
-                      <span className="picker-box-icon">
-                        <Clock size={17} />
-                      </span>
-                      <div>
-                        <span className="picker-box-label">ساعت شروع</span>
-                        <span
-                          className={`picker-box-value ${!startTime ? 'picker-box-placeholder' : ''}`}
+                      <div className="datetime-compact-cell">
+                        <button
+                          type="button"
+                          className="datetime-compact-trigger"
+                          onClick={() => setIsTimeModalOpen(true)}
                         >
-                          {startTime
-                            ? `${toPersianDigits(startTime.hour, 2)}:${toPersianDigits(startTime.minute, 2)}`
-                            : 'انتخاب ساعت'}
-                        </span>
+                          <span className="datetime-compact-icon">
+                            <Clock size={15} />
+                          </span>
+                          <span
+                            className={`datetime-compact-trigger-text ${!startTime ? 'datetime-compact-trigger-placeholder' : ''}`}
+                          >
+                            {startTime
+                              ? `${toPersianDigits(startTime.hour, 2)}:${toPersianDigits(startTime.minute, 2)}`
+                              : 'ساعت شروع'}
+                          </span>
+                        </button>
+                        {startTime && (
+                          <button
+                            type="button"
+                            className="datetime-compact-clear"
+                            onClick={() => setStartTime(null)}
+                            aria-label="پاک کردن ساعت"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
                       </div>
-                    </button>
-                    {startTime && (
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm"
-                        onClick={() => setStartTime(null)}
-                        aria-label="پاک کردن ساعت"
-                      >
-                        <X size={15} />
-                      </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`chip-option start-now-btn ${startNow ? 'is-checked' : ''}`}
+                    onClick={() => {
+                      setStartNow((prev) => {
+                        const next = !prev;
+                        if (next) {
+                          setStartDate(null);
+                          setStartTime(null);
+                        }
+                        return next;
+                      });
+                    }}
+                  >
+                    <Zap size={14} />
+                    <span>همین حالا</span>
+                  </button>
                 </div>
+                {startNow && (
+                  <span className="field-hint">
+                    زمان شروع روی همین حالا تنظیم شد (برای انتخاب تاریخ و ساعت دوباره کلیک کنید).
+                  </span>
+                )}
               </div>
 
               <div className="field">
-                <span className="field-label">تعداد نیرو و اولویت</span>
+                <span className="field-label">تعداد نیرو</span>
                 <div className="inline-controls-row">
                   <div className="stepper-counter">
                     <button
                       type="button"
                       className="counter-btn"
-                      onClick={() => setWorkersNeeded((prev) => Math.max(1, prev - 1))}
+                      disabled={workersNeeded <= 1}
+                      onClick={() => {
+                        setShowWorkersLimitNotice(false);
+                        setWorkersNeeded((prev) => Math.max(1, prev - 1));
+                      }}
                       aria-label="کاهش تعداد"
                     >
                       <Minus size={15} />
                     </button>
-                    <span className="counter-val">{workersNeeded} نفر</span>
+                    <span className="counter-val">{toPersianDigits(workersNeeded)} نفر</span>
                     <button
                       type="button"
-                      className="counter-btn"
-                      onClick={() => setWorkersNeeded((prev) => Math.min(20, prev + 1))}
+                      className={`counter-btn ${workersNeeded >= MAX_WORKERS_FREE_LIMIT ? 'is-at-limit' : ''}`}
+                      onClick={() => {
+                        if (workersNeeded >= MAX_WORKERS_FREE_LIMIT) {
+                          setShowWorkersLimitNotice(true);
+                          return;
+                        }
+                        setShowWorkersLimitNotice(false);
+                        setWorkersNeeded((prev) => Math.min(MAX_WORKERS_FREE_LIMIT, prev + 1));
+                      }}
                       aria-label="افزایش تعداد"
                     >
                       <Plus size={15} />
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    className={`chip-option ${isUrgent ? 'is-checked is-urgent' : ''}`}
-                    onClick={() => setIsUrgent((prev) => !prev)}
-                  >
-                    <Zap size={14} />
-                    <span>فوری</span>
-                  </button>
                 </div>
+                {showWorkersLimitNotice || workersNeeded >= MAX_WORKERS_FREE_LIMIT ? (
+                  <div className="workers-upgrade-notice" role="status">
+                    حداکثر تعداد نیروی مجاز {toPersianDigits(MAX_WORKERS_FREE_LIMIT)} نفر است؛ برای انتخاب تعداد بیشتر باید حساب کاربری خود را ارتقا دهید.
+                  </div>
+                ) : (
+                  <span className="field-hint">
+                    حداکثر {toPersianDigits(MAX_WORKERS_FREE_LIMIT)} نفر (برای تعداد بیشتر باید حساب کاربری خود را ارتقا دهید)
+                  </span>
+                )}
               </div>
             </div>
           </div>

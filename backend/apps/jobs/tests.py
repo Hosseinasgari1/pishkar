@@ -642,6 +642,19 @@ class JobsPhase2Tests(APITestCase):
         self.assertIsNone(no_loc_res.data["lng"])
         self.assertIsNone(no_loc_res.data["address"])
 
+        # Exceeding free-plan max workers_needed (10) must fail
+        over_limit = emp_client.post(
+            reverse("job-request-list-create"),
+            {
+                "description": "درخواست بیش از حد مجاز",
+                "category": gardening.id,
+                "work_modes": ["worker_comes"],
+                "workers_needed": 11,
+            },
+            format="json",
+        )
+        self.assertEqual(over_limit.status_code, status.HTTP_400_BAD_REQUEST)
+
         # Multi-select on remote-capable skill (programming): remote + worker_comes keeps location
         WorkerSkillSetting.objects.update_or_create(
             worker_profile=self.workers[0].worker_profile,

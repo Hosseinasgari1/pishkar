@@ -1503,6 +1503,113 @@ select {
   font-weight: 400;
 }
 
+.start-time-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.datetime-compact-group {
+  flex: 1 1 220px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+
+.datetime-compact-group:hover {
+  border-color: var(--primary);
+}
+
+.datetime-compact-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0.2rem 0.4rem;
+}
+
+.datetime-compact-cell + .datetime-compact-cell {
+  border-right: 1px solid var(--border);
+}
+
+.datetime-compact-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: none;
+  background: transparent;
+  padding: 0.42rem 0.25rem;
+  text-align: right;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.datetime-compact-trigger-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.datetime-compact-trigger-placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.datetime-compact-icon {
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.datetime-compact-clear {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.2rem;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.datetime-compact-clear:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.start-now-btn {
+  min-height: 44px;
+  border-radius: 12px;
+  padding: 0.45rem 0.9rem;
+  white-space: nowrap;
+}
+
+.counter-btn.is-at-limit {
+  opacity: 0.55;
+}
+
+.workers-upgrade-notice {
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
 .wheel-backdrop {
   position: fixed;
   inset: 0;
