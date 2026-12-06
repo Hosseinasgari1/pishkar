@@ -107,6 +107,9 @@ class JobRequest(models.Model):
         max_length=20,
         choices=WorkMode.choices,
     )
+    work_modes = models.JSONField(default=list, blank=True)
+    work_modes = models.JSONField(default=list, blank=True)
+    work_modes = models.JSONField(default=list, blank=True)
     lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     address = models.TextField(null=True, blank=True)

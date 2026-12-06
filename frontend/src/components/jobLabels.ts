@@ -12,22 +12,25 @@ export const WORK_MODE_OPTIONS: {
   },
   {
     value: 'employer_goes',
-    label: 'کارفرما می‌رود',
-    description: 'کارفرما به محل نیروی کار مراجعه می‌کند.',
+    label: 'امکان حضور در موقعیت نیروی کار',
+    description: 'امکان مراجعه کارفرما به محل یا کارگاه نیروی کار وجود دارد.',
   },
   {
     value: 'worker_comes',
-    label: 'نیروی کار می‌آید',
+    label: 'نیروی کار به موقعیت من بیاید',
     description: 'نیروی کار به محل مورد نظر کارفرما مراجعه می‌کند.',
-  },
-  {
-    value: 'both',
-    label: 'هر دو حالت حضوری',
-    description: 'امکان مراجعه هر یک از طرفین وجود دارد.',
   },
 ];
 
-export function getWorkModeLabel(mode: JobWorkMode): string {
+export function getWorkModeLabel(mode: JobWorkMode, workModes?: JobWorkMode[]): string {
+  if (workModes && workModes.length > 0) {
+    return workModes
+      .map((m) => WORK_MODE_OPTIONS.find((item) => item.value === m)?.label ?? m)
+      .join(' / ');
+  }
+  if (mode === 'both') {
+    return 'حضور در موقعیت نیروی کار / نیروی کار به موقعیت من بیاید';
+  }
   return WORK_MODE_OPTIONS.find((item) => item.value === mode)?.label ?? mode;
 }
 

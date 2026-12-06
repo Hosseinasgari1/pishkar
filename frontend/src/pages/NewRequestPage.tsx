@@ -56,7 +56,7 @@ export function NewRequestPage() {
 
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState<number | ''>('');
-  const [workMode, setWorkMode] = useState<JobWorkMode>('remote');
+  const [workModes, setWorkModes] = useState<JobWorkMode[]>([]);
   const [startDate, setStartDate] = useState<JalaliDate | null>(null);
   const [startTime, setStartTime] = useState<TimeValue | null>(null);
   const [isDateModalOpen, setIsDateModalOpen] = useState(false);
@@ -94,6 +94,29 @@ export function NewRequestPage() {
       active = false;
     };
   }, []);
+
+  const selectedCategory =
+    categories.find((cat) => cat.id === Number(categoryId)) ?? null;
+  const supportsRemote = Boolean(selectedCategory?.supports_remote);
+  const showLocationBox = workModes.includes('worker_comes');
+
+  useEffect(() => {
+    if (!supportsRemote) {
+      setWorkModes((prev) => prev.filter((m) => m !== 'remote'));
+    }
+  }, [supportsRemote]);
+
+  function toggleWorkMode(mode: JobWorkMode) {
+    setWorkModes((prev) => {
+      const next = prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode];
+      if (!next.includes('worker_comes')) {
+        setLat('');
+        setLng('');
+        setAddress('');
+      }
+      return next;
+    });
+  }
 
   const totalImages =
     uploadedMedia.filter((m) => m.kind === 'image').length +
@@ -203,9 +226,14 @@ export function NewRequestPage() {
       return;
     }
 
+    if (workModes.length === 0) {
+      setError('حداقل یک گزینه برای نحوه انجام کار انتخاب کنید.');
+      return;
+    }
+
     let latVal: number | null = null;
     let lngVal: number | null = null;
-    if (lat.trim() || lng.trim()) {
+    if (showLocationBox && (lat.trim() || lng.trim())) {
       const parsedLat = Number(lat.trim());
       const parsedLng = Number(lng.trim());
       if (
@@ -242,10 +270,10 @@ export function NewRequestPage() {
       start_at: computedStartAt,
       workers_needed: workersNeeded,
       is_urgent: isUrgent,
-      work_mode: workMode,
-      lat: latVal,
-      lng: lngVal,
-      address: address.trim() || null,
+      work_modes: workModes,
+      lat: showLocationBox ? latVal : null,
+      lng: showLocationBox ? lngVal : null,
+      address: showLocationBox ? address.trim() || null : null,
     };
 
     try {
@@ -415,18 +443,26 @@ export function NewRequestPage() {
               )}
 
               <div className="field">
-                <span className="field-label">نحوه انجام کار</span>
-                <div className="chip-list">
-                  {WORK_MODE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`chip-option ${workMode === opt.value ? 'is-checked' : ''}`}
-                      onClick={() => setWorkMode(opt.value)}
-                    >
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
+                <span className="field-label">نحوه انجام کار (انتخاب چندگانه)</span>
+                <div className="checkbox-row">
+                  {WORK_MODE_OPTIONS.filter(
+                    (opt) => opt.value !== 'remote' || supportsRemote
+                  ).map((opt) => {
+                    const checked = workModes.includes(opt.value);
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`chip-option ${checked ? 'is-checked' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleWorkMode(opt.value)}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -533,25 +569,23 @@ export function NewRequestPage() {
             </div>
           </div>
 
-          {/* ۳: انتخاب لوکیشن محل کار روی نقشه ایران */}
-          <LocationPickerCard
-            title="لوکیشن محل کار"
-            lat={lat}
-            lng={lng}
-            address={address}
-            addressPlaceholder={
-              workMode === 'remote'
-                ? 'آدرس یا محدوده محل کار (در حالت دورکاری اختیاری)'
-                : 'آدرس دقیق یا پلاک/واحد (اختیاری)'
-            }
-            onLocationChange={(next) => {
-              setLat(next.lat);
-              setLng(next.lng);
-              if (next.address !== undefined) {
-                setAddress(next.address);
-              }
-            }}
-          />
+          {/* ۳: انتخاب لوکیشن محل کار روی نقشه ایران (فقط در صورت انتخاب «نیروی کار به موقعیت من بیاید») */}
+          {showLocationBox && (
+            <LocationPickerCard
+              title="لوکیشن محل کار"
+              lat={lat}
+              lng={lng}
+              address={address}
+              addressPlaceholder="آدرس دقیق یا پلاک/واحد (اختیاری)"
+              onLocationChange={(next) => {
+                setLat(next.lat);
+                setLng(next.lng);
+                if (next.address !== undefined) {
+                  setAddress(next.address);
+                }
+              }}
+            />
+          )}
 
           {/* ۴: دکمه نهایی درخواست کار */}
           <button

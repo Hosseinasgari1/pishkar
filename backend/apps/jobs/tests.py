@@ -596,6 +596,96 @@ class JobsPhase2Tests(APITestCase):
             ).exists()
         )
 
+    def test_multi_select_job_work_modes_remote_guard_and_location_clearing(self):
+        from apps.jobs.models import JobCategoryConfig
+        from apps.profiles.models import WorkerSkillSetting
+
+        gardening = SkillCategory.objects.get(pk=13)
+        JobCategoryConfig.objects.get_or_create(category=gardening, defaults={"is_active": True})
+
+        emp_client = self._auth_client(self.employer)
+        cats_res = emp_client.get(reverse("job-categories"))
+        self.assertEqual(cats_res.status_code, status.HTTP_200_OK)
+        prog_cat = next(c for c in cats_res.data if c["id"] == self.programming.id)
+        gard_cat = next(c for c in cats_res.data if c["id"] == gardening.id)
+        self.assertTrue(prog_cat["supports_remote"])
+        self.assertFalse(gard_cat["supports_remote"])
+
+        # Non-remote skill (gardening) must reject remote work_modes
+        bad_remote = emp_client.post(
+            reverse("job-request-list-create"),
+            {
+                "description": "باغبانی حیاط",
+                "category": gardening.id,
+                "work_modes": ["remote"],
+            },
+            format="json",
+        )
+        self.assertEqual(bad_remote.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Without worker_comes, lat/lng/address are stripped
+        no_loc_res = emp_client.post(
+            reverse("job-request-list-create"),
+            {
+                "description": "مراجعه کارفرما به دفتر",
+                "category": gardening.id,
+                "work_modes": ["employer_goes"],
+                "lat": 35.7,
+                "lng": 51.4,
+                "address": "تهران",
+            },
+            format="json",
+        )
+        self.assertEqual(no_loc_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(no_loc_res.data["work_modes"], ["employer_goes"])
+        self.assertIsNone(no_loc_res.data["lat"])
+        self.assertIsNone(no_loc_res.data["lng"])
+        self.assertIsNone(no_loc_res.data["address"])
+
+        # Multi-select on remote-capable skill (programming): remote + worker_comes keeps location
+        WorkerSkillSetting.objects.update_or_create(
+            worker_profile=self.workers[0].worker_profile,
+            skill=self.programming,
+            defaults={"work_modes": ["employer_location"]},
+        )
+        # Worker restricted to worker_location only should NOT match ["remote", "worker_comes"]
+        for other_wrk in self.workers[1:]:
+            WorkerSkillSetting.objects.update_or_create(
+                worker_profile=other_wrk.worker_profile,
+                skill=self.programming,
+                defaults={"work_modes": ["worker_location"]},
+            )
+        multi_res = emp_client.post(
+            reverse("job-request-list-create"),
+            {
+                "description": "طراحی سایت با امکان حضور یا دورکاری",
+                "category": self.programming.id,
+                "work_modes": ["remote", "worker_comes"],
+                "lat": 35.72,
+                "lng": 51.41,
+                "address": "ولیعصر",
+            },
+            format="json",
+        )
+        self.assertEqual(multi_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(multi_res.data["work_modes"], ["remote", "worker_comes"])
+        self.assertIsNotNone(multi_res.data["lat"])
+
+        start_res = emp_client.post(
+            reverse("job-request-search", args=[multi_res.data["id"]])
+        )
+        self.assertEqual(start_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            JobInvite.objects.filter(
+                request_id=multi_res.data["id"],
+                worker=self.workers[0],
+            ).exists()
+        )
+        self.assertEqual(
+            JobInvite.objects.filter(request_id=multi_res.data["id"]).count(),
+            1,
+        )
+
 
 class ConcurrentInviteAcceptTests(TransactionTestCase):
     fixtures = ["skill_categories.json", "job_categories.json"]

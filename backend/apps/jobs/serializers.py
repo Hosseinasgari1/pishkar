@@ -32,7 +32,23 @@ class JobCategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SkillCategory
-        fields = ("id", "name", "parent", "metrics")
+        fields = (
+            "id",
+            "name",
+            "parent",
+            "supports_remote",
+            "supports_worker_location",
+            "metrics",
+        )
+
+
+def _resolve_job_work_modes(obj: JobRequest) -> list[str]:
+    """Return canonical list of selected work modes on a JobRequest."""
+    if obj.work_modes:
+        return list(obj.work_modes)
+    if obj.work_mode == JobRequest.WorkMode.BOTH:
+        return [JobRequest.WorkMode.EMPLOYER_GOES, JobRequest.WorkMode.WORKER_COMES]
+    return [obj.work_mode] if obj.work_mode else []
 
 
 class JobMediaSerializer(serializers.ModelSerializer):
@@ -52,6 +68,18 @@ class JobMediaSerializer(serializers.ModelSerializer):
 class JobRequestWriteSerializer(serializers.ModelSerializer):
     category = serializers.PrimaryKeyRelatedField(queryset=SkillCategory.objects.all())
     metrics = serializers.DictField(required=False, default=dict)
+    work_mode = serializers.ChoiceField(choices=JobRequest.WorkMode.choices, required=False)
+    work_modes = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=[
+                JobRequest.WorkMode.REMOTE,
+                JobRequest.WorkMode.EMPLOYER_GOES,
+                JobRequest.WorkMode.WORKER_COMES,
+            ]
+        ),
+        required=False,
+        allow_empty=False,
+    )
     lat = serializers.DecimalField(
         max_digits=9, decimal_places=6, required=False, allow_null=True
     )
@@ -70,6 +98,7 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
             "workers_needed",
             "is_urgent",
             "work_mode",
+            "work_modes",
             "lat",
             "lng",
             "address",
@@ -137,6 +166,57 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
 
         if "address" in attrs and isinstance(attrs["address"], str):
             attrs["address"] = attrs["address"].strip() or None
+
+        raw_work_modes = attrs.get("work_modes")
+        raw_work_mode = attrs.get("work_mode")
+
+        if raw_work_modes is not None:
+            modes = list(dict.fromkeys(raw_work_modes))
+            if (
+                JobRequest.WorkMode.REMOTE in modes
+                and category is not None
+                and not category.supports_remote
+            ):
+                raise serializers.ValidationError(
+                    {"work_modes": "برای این دسته‌بندی امکان انتخاب دورکاری وجود ندارد."}
+                )
+            attrs["work_modes"] = modes
+            if modes == [JobRequest.WorkMode.REMOTE]:
+                attrs["work_mode"] = JobRequest.WorkMode.REMOTE
+            elif (
+                JobRequest.WorkMode.EMPLOYER_GOES in modes
+                and JobRequest.WorkMode.WORKER_COMES in modes
+            ):
+                attrs["work_mode"] = JobRequest.WorkMode.BOTH
+            elif JobRequest.WorkMode.EMPLOYER_GOES in modes:
+                attrs["work_mode"] = JobRequest.WorkMode.EMPLOYER_GOES
+            else:
+                attrs["work_mode"] = JobRequest.WorkMode.WORKER_COMES
+
+            if JobRequest.WorkMode.WORKER_COMES not in modes:
+                attrs["lat"] = None
+                attrs["lng"] = None
+                attrs["address"] = None
+        elif raw_work_mode is not None:
+            if (
+                raw_work_mode == JobRequest.WorkMode.REMOTE
+                and category is not None
+                and not category.supports_remote
+            ):
+                raise serializers.ValidationError(
+                    {"work_mode": "برای این دسته‌بندی امکان انتخاب دورکاری وجود ندارد."}
+                )
+            if raw_work_mode == JobRequest.WorkMode.BOTH:
+                attrs["work_modes"] = [
+                    JobRequest.WorkMode.EMPLOYER_GOES,
+                    JobRequest.WorkMode.WORKER_COMES,
+                ]
+            else:
+                attrs["work_modes"] = [raw_work_mode]
+        elif self.instance is None:
+            raise serializers.ValidationError(
+                {"work_modes": "حداقل یک نحوه انجام کار باید انتخاب شود."}
+            )
 
         attrs["metrics"] = metrics
         return attrs
@@ -234,6 +314,7 @@ class EmployerCandidateSerializer(serializers.ModelSerializer):
 
 class EmployerJobRequestSerializer(serializers.ModelSerializer):
     category = serializers.SerializerMethodField()
+    work_modes = serializers.SerializerMethodField()
     media = JobMediaSerializer(many=True, read_only=True)
     candidates = serializers.SerializerMethodField()
     accepted_count = serializers.SerializerMethodField()
@@ -252,6 +333,7 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
             "workers_needed",
             "is_urgent",
             "work_mode",
+            "work_modes",
             "lat",
             "lng",
             "address",
@@ -269,6 +351,9 @@ class EmployerJobRequestSerializer(serializers.ModelSerializer):
 
     def get_category(self, obj: JobRequest) -> dict:
         return {"id": obj.category_id, "name": obj.category.name}
+
+    def get_work_modes(self, obj: JobRequest) -> list[str]:
+        return _resolve_job_work_modes(obj)
 
     def get_candidates(self, obj: JobRequest) -> list[dict]:
         # Show accepted (and selected when matched) candidates live as they respond.
@@ -323,6 +408,7 @@ class WorkerInviteJobSerializer(serializers.ModelSerializer):
     """JobRequest details exposed to invited workers (no employer contact info)."""
 
     category = serializers.SerializerMethodField()
+    work_modes = serializers.SerializerMethodField()
     media = JobMediaSerializer(many=True, read_only=True)
 
     class Meta:
@@ -336,6 +422,7 @@ class WorkerInviteJobSerializer(serializers.ModelSerializer):
             "workers_needed",
             "is_urgent",
             "work_mode",
+            "work_modes",
             "lat",
             "lng",
             "address",
@@ -346,6 +433,9 @@ class WorkerInviteJobSerializer(serializers.ModelSerializer):
 
     def get_category(self, obj: JobRequest) -> dict:
         return {"id": obj.category_id, "name": obj.category.name}
+
+    def get_work_modes(self, obj: JobRequest) -> list[str]:
+        return _resolve_job_work_modes(obj)
 
 
 class WorkerInviteSerializer(serializers.ModelSerializer):
@@ -382,6 +472,7 @@ class ExploreJobSerializer(serializers.ModelSerializer):
     """Open job request visible in worker search/explore (excludes employer contact info)."""
 
     category = serializers.SerializerMethodField()
+    work_modes = serializers.SerializerMethodField()
     media = JobMediaSerializer(many=True, read_only=True)
     is_skill_match = serializers.SerializerMethodField()
     my_invite_id = serializers.SerializerMethodField()
@@ -398,6 +489,7 @@ class ExploreJobSerializer(serializers.ModelSerializer):
             "workers_needed",
             "is_urgent",
             "work_mode",
+            "work_modes",
             "lat",
             "lng",
             "address",
@@ -411,6 +503,9 @@ class ExploreJobSerializer(serializers.ModelSerializer):
 
     def get_category(self, obj: JobRequest) -> dict:
         return {"id": obj.category_id, "name": obj.category.name}
+
+    def get_work_modes(self, obj: JobRequest) -> list[str]:
+        return _resolve_job_work_modes(obj)
 
     def get_is_skill_match(self, obj: JobRequest) -> bool:
         skill_ids = self.context.get("worker_skill_ids") or set()

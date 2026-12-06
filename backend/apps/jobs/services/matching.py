@@ -60,15 +60,20 @@ def _worker_supports_job_mode(worker: User, job_request: JobRequest) -> bool:
         return True
 
     modes = set(skill_setting.work_modes or [])
-    if job_request.work_mode == JobRequest.WorkMode.REMOTE:
-        return "remote" in modes
-    if job_request.work_mode == JobRequest.WorkMode.WORKER_COMES:
-        return "employer_location" in modes
-    if job_request.work_mode == JobRequest.WorkMode.EMPLOYER_GOES:
-        return "worker_location" in modes
-    if job_request.work_mode == JobRequest.WorkMode.BOTH:
-        return bool(modes & {"employer_location", "worker_location"})
-    return bool(modes)
+    if job_request.work_modes:
+        job_modes = set(job_request.work_modes)
+    elif job_request.work_mode == JobRequest.WorkMode.BOTH:
+        job_modes = {JobRequest.WorkMode.EMPLOYER_GOES, JobRequest.WorkMode.WORKER_COMES}
+    else:
+        job_modes = {job_request.work_mode}
+
+    if JobRequest.WorkMode.REMOTE in job_modes and "remote" in modes:
+        return True
+    if JobRequest.WorkMode.WORKER_COMES in job_modes and "employer_location" in modes:
+        return True
+    if JobRequest.WorkMode.EMPLOYER_GOES in job_modes and "worker_location" in modes:
+        return True
+    return False
 
 
 def fill_invites(job_request: JobRequest) -> list[JobInvite]:

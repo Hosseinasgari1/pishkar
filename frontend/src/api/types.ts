@@ -299,6 +299,8 @@ export interface JobCategory {
   id: number;
   name: string;
   parent: number | null;
+  supports_remote?: boolean;
+  supports_worker_location?: boolean;
   metrics: CategoryMetric[];
 }
 
@@ -338,6 +340,7 @@ export interface EmployerJobRequest {
   workers_needed: number;
   is_urgent: boolean;
   work_mode: JobWorkMode;
+  work_modes?: JobWorkMode[];
   lat: string | null;
   lng: string | null;
   address: string | null;
@@ -360,7 +363,8 @@ export interface JobRequestWritePayload {
   start_at?: string | null;
   workers_needed?: number;
   is_urgent?: boolean;
-  work_mode: JobWorkMode;
+  work_mode?: JobWorkMode;
+  work_modes?: JobWorkMode[];
   lat?: number | null;
   lng?: number | null;
   address?: string | null;
@@ -375,6 +379,7 @@ export interface WorkerInviteJob {
   workers_needed: number;
   is_urgent: boolean;
   work_mode: JobWorkMode;
+  work_modes?: JobWorkMode[];
   lat: string | null;
   lng: string | null;
   address: string | null;
