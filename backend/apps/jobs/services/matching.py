@@ -46,6 +46,31 @@ def score(worker: User, job_request: JobRequest) -> float:
     return 1.0 if job_request.category_id in skill_ids else 0.0
 
 
+def _worker_supports_job_mode(worker: User, job_request: JobRequest) -> bool:
+    """Check whether worker's skill-level or legacy work modes match the job request."""
+    wp = getattr(worker, "worker_profile", None)
+    if wp is None or not wp.work_modes:
+        return False
+
+    skill_setting = next(
+        (s for s in wp.skill_settings.all() if s.skill_id == job_request.category_id),
+        None,
+    )
+    if skill_setting is None:
+        return True
+
+    modes = set(skill_setting.work_modes or [])
+    if job_request.work_mode == JobRequest.WorkMode.REMOTE:
+        return "remote" in modes
+    if job_request.work_mode == JobRequest.WorkMode.WORKER_COMES:
+        return "employer_location" in modes
+    if job_request.work_mode == JobRequest.WorkMode.EMPLOYER_GOES:
+        return "worker_location" in modes
+    if job_request.work_mode == JobRequest.WorkMode.BOTH:
+        return bool(modes & {"employer_location", "worker_location"})
+    return bool(modes)
+
+
 def fill_invites(job_request: JobRequest) -> list[JobInvite]:
     """Ensure up to JOB_INVITE_BATCH_SIZE active (pending+accepted) invites exist.
 
@@ -79,7 +104,7 @@ def fill_invites(job_request: JobRequest) -> list[JobInvite]:
         .exclude(id=job_request.employer_id)
         .exclude(job_invites__request=job_request)
         .select_related("worker_profile")
-        .prefetch_related("worker_profile__skills")
+        .prefetch_related("worker_profile__skills", "worker_profile__skill_settings")
         .annotate(
             recent_invites_count=Count(
                 "job_invites",
@@ -91,11 +116,7 @@ def fill_invites(job_request: JobRequest) -> list[JobInvite]:
         .distinct()
     )
 
-    candidates = [
-        w
-        for w in candidates
-        if getattr(w, "worker_profile", None) and bool(w.worker_profile.work_modes)
-    ]
+    candidates = [w for w in candidates if _worker_supports_job_mode(w, job_request)]
 
     if not candidates:
         return []

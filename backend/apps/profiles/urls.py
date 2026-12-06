@@ -13,12 +13,20 @@ from apps.profiles.views import (
     UnifiedExploreView,
     WorkerFollowView,
     WorkerPublicProfileView,
+    WorkerSkillSettingDeleteView,
+    WorkerSkillSettingListCreateView,
 )
 
 urlpatterns = [
     path("me/", MeView.as_view(), name="me-detail"),
     path("me/role/", RoleSelectView.as_view(), name="me-role"),
     path("me/profile/", MeProfileView.as_view(), name="me-profile"),
+    path("me/worker-skills/", WorkerSkillSettingListCreateView.as_view(), name="me-worker-skills"),
+    path(
+        "me/worker-skills/<int:skill_id>/",
+        WorkerSkillSettingDeleteView.as_view(),
+        name="me-worker-skill-delete",
+    ),
     path("me/portfolio/", PortfolioListCreateView.as_view(), name="me-portfolio"),
     path("me/portfolio/<int:pk>/", PortfolioDeleteView.as_view(), name="me-portfolio-delete"),
     path("me/credentials/", CredentialListCreateView.as_view(), name="me-credentials"),

@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 import {
   ExploreTab,
+  GeoLocation,
   HomeFeedResponse,
   PortfolioItem,
   PortfolioItemCreateInput,
@@ -8,6 +9,7 @@ import {
   ProfileUpdateInput,
   PublicWorkerProfile,
   SkillCategoryTree,
+  SkillWorkMode,
   UnifiedExploreResponse,
   User,
   UserRole,
@@ -174,6 +176,24 @@ export const profileApi = {
 
   async getSkills(): Promise<SkillCategoryTree[]> {
     const { data } = await apiClient.get<SkillCategoryTree[]>('/skills/');
+    return data;
+  },
+
+  async upsertWorkerSkill(input: {
+    skill_id: number;
+    work_modes: SkillWorkMode[];
+    location?: GeoLocation | null;
+  }): Promise<ProfilePayload> {
+    const { data } = await apiClient.post<ProfilePayload>('/me/worker-skills/', {
+      skill_id: input.skill_id,
+      work_modes: input.work_modes,
+      location: input.location ?? null,
+    });
+    return data;
+  },
+
+  async deleteWorkerSkill(skillId: number): Promise<ProfilePayload> {
+    const { data } = await apiClient.delete<ProfilePayload>(`/me/worker-skills/${skillId}/`);
     return data;
   },
 };

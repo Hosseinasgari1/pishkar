@@ -12,13 +12,14 @@ from apps.profiles.models import (
     UserFollow,
     WorkerCredential,
     WorkerProfile,
+    WorkerSkillSetting,
 )
 
 
 class SkillCategoryChildSerializer(serializers.ModelSerializer):
     class Meta:
         model = SkillCategory
-        fields = ("id", "name", "parent")
+        fields = ("id", "name", "parent", "supports_remote", "supports_worker_location")
 
 
 class SkillCategoryTreeSerializer(serializers.ModelSerializer):
@@ -26,7 +27,7 @@ class SkillCategoryTreeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SkillCategory
-        fields = ("id", "name", "parent", "children")
+        fields = ("id", "name", "parent", "supports_remote", "supports_worker_location", "children")
 
 
 class MePatchSerializer(serializers.ModelSerializer):
@@ -111,25 +112,7 @@ class ProfileUpdateSerializer(serializers.Serializer):
         return value.strip()
 
     def validate_location(self, value):
-        if value is None or value == {}:
-            return None
-        if "lat" not in value or "lng" not in value:
-            raise serializers.ValidationError("مختصات باید شامل lat و lng باشد.")
-        try:
-            lat = Decimal(str(value["lat"]))
-            lng = Decimal(str(value["lng"]))
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise serializers.ValidationError("مقادیر lat و lng باید عددی معتبر باشند.") from exc
-
-        if lat < Decimal("-90") or lat > Decimal("90"):
-            raise serializers.ValidationError("عرض جغرافیایی (lat) باید بین -90 و 90 باشد.")
-        if lng < Decimal("-180") or lng > Decimal("180"):
-            raise serializers.ValidationError("طول جغرافیایی (lng) باید بین -180 و 180 باشد.")
-
-        return {
-            "lat": lat.quantize(Decimal("0.000001")),
-            "lng": lng.quantize(Decimal("0.000001")),
-        }
+        return _parse_location_coords(value)
 
     def validate(self, attrs):
         update_worker: bool = bool(self.context.get("update_worker", False))
@@ -168,6 +151,143 @@ class ProfileUpdateSerializer(serializers.Serializer):
             attrs["work_modes"] = list(dict.fromkeys(work_modes))
 
         return attrs
+
+
+def _parse_location_coords(value):
+    if value is None or value == {}:
+        return None
+    if not isinstance(value, dict) or "lat" not in value or "lng" not in value:
+        raise serializers.ValidationError("مختصات باید شامل lat و lng باشد.")
+    try:
+        lat = Decimal(str(value["lat"]))
+        lng = Decimal(str(value["lng"]))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise serializers.ValidationError("مقادیر lat و lng باید عددی معتبر باشند.") from exc
+
+    if lat < Decimal("-90") or lat > Decimal("90"):
+        raise serializers.ValidationError("عرض جغرافیایی (lat) باید بین -90 و 90 باشد.")
+    if lng < Decimal("-180") or lng > Decimal("180"):
+        raise serializers.ValidationError("طول جغرافیایی (lng) باید بین -180 و 180 باشد.")
+
+    return {
+        "lat": lat.quantize(Decimal("0.000001")),
+        "lng": lng.quantize(Decimal("0.000001")),
+    }
+
+
+class WorkerSkillSettingSerializer(serializers.ModelSerializer):
+    skill_id = serializers.IntegerField(source="skill.id", read_only=True)
+    skill_name = serializers.CharField(source="skill.name", read_only=True)
+    parent_name = serializers.SerializerMethodField()
+    supports_remote = serializers.BooleanField(source="skill.supports_remote", read_only=True)
+    supports_worker_location = serializers.BooleanField(
+        source="skill.supports_worker_location", read_only=True
+    )
+    location = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkerSkillSetting
+        fields = (
+            "id",
+            "skill_id",
+            "skill_name",
+            "parent_name",
+            "supports_remote",
+            "supports_worker_location",
+            "work_modes",
+            "location",
+        )
+
+    def get_parent_name(self, obj: WorkerSkillSetting) -> str | None:
+        return obj.skill.parent.name if obj.skill.parent_id else None
+
+    def get_location(self, obj: WorkerSkillSetting) -> dict | None:
+        if obj.latitude is None or obj.longitude is None:
+            return None
+        return {"lat": float(obj.latitude), "lng": float(obj.longitude)}
+
+
+class WorkerSkillSettingUpsertSerializer(serializers.Serializer):
+    skill_id = serializers.IntegerField(min_value=1)
+    work_modes = serializers.ListField(
+        child=serializers.ChoiceField(choices=WorkerSkillSetting.SkillWorkMode.choices),
+        allow_empty=False,
+    )
+    location = serializers.DictField(required=False, allow_null=True)
+
+    def validate_location(self, value):
+        return _parse_location_coords(value)
+
+    def validate(self, attrs):
+        skill = SkillCategory.objects.filter(id=attrs["skill_id"]).first()
+        if skill is None:
+            raise serializers.ValidationError({"skill_id": "مهارت انتخاب‌شده معتبر نیست."})
+
+        modes = list(dict.fromkeys(attrs.get("work_modes") or []))
+        if not modes:
+            raise serializers.ValidationError({"work_modes": "حداقل یک شیوه همکاری انتخاب کنید."})
+
+        if (
+            WorkerSkillSetting.SkillWorkMode.WORKER_LOCATION in modes
+            and not skill.supports_worker_location
+        ):
+            raise serializers.ValidationError(
+                {"work_modes": "این مهارت امکان ارائه در موقعیت نیروی کار را ندارد."}
+            )
+        if WorkerSkillSetting.SkillWorkMode.REMOTE in modes and not skill.supports_remote:
+            raise serializers.ValidationError(
+                {"work_modes": "این مهارت امکان انجام به‌صورت دورکاری را ندارد."}
+            )
+
+        if WorkerSkillSetting.SkillWorkMode.WORKER_LOCATION not in modes:
+            attrs["location"] = None
+
+        attrs["skill_obj"] = skill
+        attrs["work_modes"] = modes
+        return attrs
+
+
+def sync_worker_profile_from_settings(worker_profile: WorkerProfile) -> None:
+    """Keep aggregate WorkerProfile skills, work_modes, and location synced with WorkerSkillSetting rows."""
+    settings_list = list(
+        WorkerSkillSetting.objects.filter(worker_profile=worker_profile).select_related("skill")
+    )
+    worker_profile.skills.set([entry.skill for entry in settings_list])
+
+    agg_modes: list[str] = []
+    if any(
+        m in (entry.work_modes or [])
+        for entry in settings_list
+        for m in (
+            WorkerSkillSetting.SkillWorkMode.EMPLOYER_LOCATION,
+            WorkerSkillSetting.SkillWorkMode.WORKER_LOCATION,
+        )
+    ):
+        agg_modes.append(WorkerProfile.WorkMode.ONSITE)
+    if any(
+        WorkerSkillSetting.SkillWorkMode.REMOTE in (entry.work_modes or [])
+        for entry in settings_list
+    ):
+        agg_modes.append(WorkerProfile.WorkMode.REMOTE)
+
+    worker_profile.work_modes = agg_modes
+    loc_entry = next(
+        (
+            entry
+            for entry in reversed(settings_list)
+            if WorkerSkillSetting.SkillWorkMode.WORKER_LOCATION in (entry.work_modes or [])
+            and entry.latitude is not None
+            and entry.longitude is not None
+        ),
+        None,
+    )
+    if loc_entry is not None:
+        worker_profile.latitude = loc_entry.latitude
+        worker_profile.longitude = loc_entry.longitude
+    else:
+        worker_profile.latitude = None
+        worker_profile.longitude = None
+    worker_profile.save(update_fields=["work_modes", "latitude", "longitude"])
 
 
 def _abs_media_url(file_field, request=None) -> str | None:
@@ -268,6 +388,11 @@ def _build_showcase_shared_data(user: User, request=None) -> dict:
 
     portfolio_items = list(PortfolioItem.objects.filter(user=user))
     credentials = list(WorkerCredential.objects.filter(user=user))
+    skill_settings = list(
+        WorkerSkillSetting.objects.filter(worker_profile=worker_profile)
+        .select_related("skill", "skill__parent")
+        .order_by("id")
+    )
 
     portfolio_count = sum(1 for item in portfolio_items if item.kind == PortfolioItem.Kind.PORTFOLIO)
     product_count = sum(1 for item in portfolio_items if item.kind == PortfolioItem.Kind.PRODUCT)
@@ -288,10 +413,13 @@ def _build_showcase_shared_data(user: User, request=None) -> dict:
                 "name": s.name,
                 "parent": s.parent_id,
                 "parent_name": s.parent.name if s.parent else None,
+                "supports_remote": s.supports_remote,
+                "supports_worker_location": s.supports_worker_location,
             }
             for s in skills
         ],
         "skill_ids": [s.id for s in skills],
+        "skill_settings": WorkerSkillSettingSerializer(skill_settings, many=True).data,
         "portfolio_items": PortfolioItemSerializer(
             portfolio_items,
             many=True,
@@ -350,6 +478,7 @@ def build_profile_payload(user: User, request=None) -> dict:
         "worker_profile": {
             "skill_ids": shared["skill_ids"],
             "skills": shared["skills"],
+            "skill_settings": shared["skill_settings"],
             "work_modes": worker_profile.work_modes or [],
             "location": location,
             "has_location": shared["has_location"],
@@ -396,6 +525,7 @@ def build_public_worker_payload(worker: User, request=None) -> dict:
         "worker_profile": {
             "skill_ids": shared["skill_ids"],
             "skills": shared["skills"],
+            "skill_settings": shared["skill_settings"],
             "work_modes": worker_profile.work_modes or [],
             "has_location": shared["has_location"],
             "is_completed": shared["worker_completed"],

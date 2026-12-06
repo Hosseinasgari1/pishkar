@@ -1,6 +1,7 @@
 export type UserRole = 'employer' | 'worker';
 export type PersonType = 'natural' | 'legal';
 export type WorkMode = 'onsite' | 'remote';
+export type SkillWorkMode = 'employer_location' | 'worker_location' | 'remote';
 
 export interface User {
   id: number;
@@ -79,12 +80,16 @@ export interface SkillCategoryChild {
   name: string;
   parent: number | null;
   parent_name?: string | null;
+  supports_remote?: boolean;
+  supports_worker_location?: boolean;
 }
 
 export interface SkillCategoryTree {
   id: number;
   name: string;
   parent: number | null;
+  supports_remote?: boolean;
+  supports_worker_location?: boolean;
   children: SkillCategoryChild[];
 }
 
@@ -93,9 +98,21 @@ export interface GeoLocation {
   lng: number;
 }
 
+export interface WorkerSkillSettingItem {
+  id: number;
+  skill_id: number;
+  skill_name: string;
+  parent_name: string | null;
+  supports_remote: boolean;
+  supports_worker_location: boolean;
+  work_modes: SkillWorkMode[];
+  location: GeoLocation | null;
+}
+
 export interface WorkerProfileData {
   skill_ids: number[];
   skills: SkillCategoryChild[];
+  skill_settings?: WorkerSkillSettingItem[];
   work_modes: WorkMode[];
   location?: GeoLocation | null;
   has_location?: boolean;

@@ -592,3 +592,72 @@ class MeAndProfileTests(APITestCase):
                 self.assertEqual(unfollow_res.status_code, status.HTTP_200_OK)
                 self.assertFalse(unfollow_res.data["is_following"])
                 self.assertEqual(unfollow_res.data["followers_count"], 0)
+
+    def test_per_skill_work_modes_capabilities_and_crud(self):
+        self._authenticate(self.user)
+        worker_skills_url = reverse("me-worker-skills")
+
+        gardening = SkillCategory.objects.get(name="باغبانی و فضای سبز")
+        web_dev = SkillCategory.objects.get(name="طراحی و توسعه وب")
+
+        self.assertFalse(gardening.supports_remote)
+        self.assertFalse(gardening.supports_worker_location)
+        self.assertTrue(web_dev.supports_remote)
+        self.assertTrue(web_dev.supports_worker_location)
+
+        # Gardening must reject remote & worker_location
+        bad_remote = self.client.post(
+            worker_skills_url,
+            {"skill_id": gardening.id, "work_modes": ["remote"]},
+            format="json",
+        )
+        self.assertEqual(bad_remote.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_wloc = self.client.post(
+            worker_skills_url,
+            {"skill_id": gardening.id, "work_modes": ["worker_location"]},
+            format="json",
+        )
+        self.assertEqual(bad_wloc.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Register skill 1: gardening -> employer_location only (any location ignored)
+        res1 = self.client.post(
+            worker_skills_url,
+            {
+                "skill_id": gardening.id,
+                "work_modes": ["employer_location"],
+                "location": {"lat": 35.7, "lng": 51.4},
+            },
+            format="json",
+        )
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        self.assertEqual(res1.data["worker_profile"]["skill_ids"], [gardening.id])
+        self.assertEqual(res1.data["worker_profile"]["work_modes"], ["onsite"])
+        self.assertIsNone(res1.data["worker_profile"]["location"])
+        self.assertEqual(len(res1.data["worker_profile"]["skill_settings"]), 1)
+        self.assertIsNone(res1.data["worker_profile"]["skill_settings"][0]["location"])
+
+        # Register skill 2: web_dev -> remote + worker_location with coordinates
+        res2 = self.client.post(
+            worker_skills_url,
+            {
+                "skill_id": web_dev.id,
+                "work_modes": ["remote", "worker_location"],
+                "location": {"lat": 35.75, "lng": 51.42},
+            },
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        self.assertEqual(set(res2.data["worker_profile"]["skill_ids"]), {gardening.id, web_dev.id})
+        self.assertEqual(set(res2.data["worker_profile"]["work_modes"]), {"onsite", "remote"})
+        self.assertIsNotNone(res2.data["worker_profile"]["location"])
+        self.assertEqual(len(res2.data["worker_profile"]["skill_settings"]), 2)
+
+        # Delete web_dev -> reverts aggregate to gardening only (onsite, no location)
+        del_res = self.client.delete(
+            reverse("me-worker-skill-delete", args=[web_dev.id])
+        )
+        self.assertEqual(del_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(del_res.data["worker_profile"]["skill_ids"], [gardening.id])
+        self.assertEqual(del_res.data["worker_profile"]["work_modes"], ["onsite"])
+        self.assertIsNone(del_res.data["worker_profile"]["location"])

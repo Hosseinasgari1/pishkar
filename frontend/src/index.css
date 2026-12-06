@@ -5902,3 +5902,54 @@ select {
 .profile-glass-pill-btn.is-danger {
   color: #b91c1c;
 }
+
+.registered-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.registered-skill-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.78rem;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.registered-skill-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.registered-skill-info strong {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.registered-skill-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.registered-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.registered-mode-pill.is-loc {
+  background: #ecfdf5;
+  color: #047857;
+}

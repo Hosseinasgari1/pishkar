@@ -31,8 +31,9 @@ import { profileApi } from '../api/profileApi';
 import {
   GeoLocation,
   ProfilePayload,
+  SkillCategoryChild,
   SkillCategoryTree,
-  WorkMode,
+  SkillWorkMode,
   WorkerCredentialKind,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -52,10 +53,11 @@ interface BasicFormValues {
 
 type SettingsView = 'menu' | 'basic' | 'skills';
 
-const WORK_MODE_OPTIONS: { value: WorkMode; label: string }[] = [
-  { value: 'onsite', label: 'حضوری در محل' },
-  { value: 'remote', label: 'غیرحضوری / آنلاین' },
-];
+const SKILL_WORK_MODE_LABELS: Record<SkillWorkMode, string> = {
+  employer_location: 'در موقعیت کارفرما',
+  worker_location: 'در موقعیت خودم',
+  remote: 'دورکاری',
+};
 
 function formatMemberSince(isoDate?: string | null): string {
   if (!isoDate) return '';
@@ -103,9 +105,10 @@ export function ProfileSettingsPage() {
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [removeCoverFlag, setRemoveCoverFlag] = useState(false);
 
-  const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>([]);
-  const [selectedWorkModes, setSelectedWorkModes] = useState<WorkMode[]>([]);
+  const [selectedSkill, setSelectedSkill] = useState<SkillCategoryChild | null>(null);
+  const [selectedWorkModes, setSelectedWorkModes] = useState<SkillWorkMode[]>([]);
   const [locationValue, setLocationValue] = useState<GeoLocation | null>(null);
+  const [deletingSkillId, setDeletingSkillId] = useState<number | null>(null);
 
   // Credential (Work history & Certificates) modal state inside "تنظیمات مهارت‌ها"
   const [addCredOpen, setAddCredOpen] = useState(false);
@@ -157,16 +160,6 @@ export function ProfileSettingsPage() {
     setCoverPreview(prof.cover_image);
     setCoverFile(null);
     setRemoveCoverFlag(false);
-
-    if (prof.worker_profile) {
-      setSelectedSkillIds(prof.worker_profile.skill_ids || []);
-      setSelectedWorkModes(prof.worker_profile.work_modes || []);
-      setLocationValue(prof.worker_profile.location || null);
-    } else {
-      setSelectedSkillIds([]);
-      setSelectedWorkModes([]);
-      setLocationValue(null);
-    }
   };
 
   useEffect(() => {
@@ -222,16 +215,22 @@ export function ProfileSettingsPage() {
     setCoverPreview(URL.createObjectURL(file));
   };
 
-  const toggleSkill = (skillId: number) => {
-    setSelectedSkillIds((prev) =>
-      prev.includes(skillId) ? prev.filter((id) => id !== skillId) : [...prev, skillId]
-    );
+  const selectSkill = (skill: SkillCategoryChild) => {
+    setSelectedSkill(skill);
+    setSelectedWorkModes([]);
+    setLocationValue(null);
+    setSaveError(null);
+    setSaveSuccess(null);
   };
 
-  const toggleWorkMode = (mode: WorkMode) => {
-    setSelectedWorkModes((prev) =>
-      prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode]
-    );
+  const toggleWorkMode = (mode: SkillWorkMode) => {
+    setSelectedWorkModes((prev) => {
+      const next = prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode];
+      if (!next.includes('worker_location')) {
+        setLocationValue(null);
+      }
+      return next;
+    });
   };
 
   const onSaveBasic = async (values: BasicFormValues) => {
@@ -274,29 +273,48 @@ export function ProfileSettingsPage() {
     setSaveError(null);
     setSaveSuccess(null);
 
-    if (selectedSkillIds.length === 0) {
-      setSaveError('حداقل یک مهارت تخصصی انتخاب کنید.');
+    if (!selectedSkill) {
+      setSaveError('لطفاً یک مهارت را انتخاب کنید.');
       return;
     }
     if (selectedWorkModes.length === 0) {
-      setSaveError('حداقل یک شیوه انجام کار (حضوری یا غیرحضوری) را انتخاب کنید.');
+      setSaveError('حداقل یک شیوه همکاری برای این مهارت انتخاب کنید.');
       return;
     }
 
     setSavingWorker(true);
     try {
-      const updated = await profileApi.updateProfile({
-        skill_ids: selectedSkillIds,
+      const updated = await profileApi.upsertWorkerSkill({
+        skill_id: selectedSkill.id,
         work_modes: selectedWorkModes,
-        location: locationValue,
+        location: selectedWorkModes.includes('worker_location') ? locationValue : null,
       });
       syncProfileState(updated);
       await refreshUser();
-      setSaveSuccess('مهارت‌ها، نحوه همکاری و محدوده کاری با موفقیت ذخیره شد.');
+      // Reset to clean blank state so user can immediately configure & add another skill
+      setSelectedSkill(null);
+      setSelectedWorkModes([]);
+      setLocationValue(null);
+      setSaveSuccess('مهارت با موفقیت ثبت و به پروفایل اضافه شد. می‌توانید مهارت جدیدی انتخاب کنید.');
     } catch (err) {
-      setSaveError(extractApiErrorMessage(err, 'خطا در ذخیره تنظیمات مهارت‌ها.'));
+      setSaveError(extractApiErrorMessage(err, 'خطا در ثبت تنظیمات مهارت.'));
     } finally {
       setSavingWorker(false);
+    }
+  };
+
+  const onDeleteWorkerSkill = async (skillId: number) => {
+    setDeletingSkillId(skillId);
+    setSaveError(null);
+    setSaveSuccess(null);
+    try {
+      const updated = await profileApi.deleteWorkerSkill(skillId);
+      syncProfileState(updated);
+      await refreshUser();
+    } catch (err) {
+      setSaveError(extractApiErrorMessage(err, 'حذف مهارت انجام نشد.'));
+    } finally {
+      setDeletingSkillId(null);
     }
   };
 
@@ -477,7 +495,7 @@ export function ProfileSettingsPage() {
                     <span>
                       <strong>تنظیمات مهارت‌ها</strong>
                       <small>
-                        ثبت مهارت‌ها ({selectedSkillIds.length.toLocaleString('fa-IR')})، محدوده کاری
+                        ثبت مهارت‌ها ({(profile?.worker_profile?.skill_ids?.length ?? 0).toLocaleString('fa-IR')})، محدوده کاری
                         و مدارک ({credentials.length.toLocaleString('fa-IR')})
                       </small>
                     </span>
@@ -578,12 +596,70 @@ export function ProfileSettingsPage() {
             {saveError && <div className="alert-error">{saveError}</div>}
             {saveSuccess && <div className="alert-success">{saveSuccess}</div>}
 
-            {/* Unified Skills + Work Modes + Map Area Form */}
+            {/* Already Registered Skills in Profile */}
+            {(profile?.worker_profile?.skill_settings?.length ||
+              profile?.worker_profile?.skills?.length) ? (
+              <section className="settings-editor-card">
+                <h2 className="settings-group-heading">مهارت‌های ثبت‌شده در پروفایل</h2>
+                <div className="registered-skills-list">
+                  {profile?.worker_profile?.skill_settings &&
+                  profile.worker_profile.skill_settings.length > 0
+                    ? profile.worker_profile.skill_settings.map((entry) => (
+                        <div key={entry.skill_id} className="registered-skill-item">
+                          <div className="registered-skill-info">
+                            <strong>{entry.skill_name}</strong>
+                            <div className="registered-skill-badges">
+                              {entry.work_modes.map((mode) => (
+                                <span key={mode} className="registered-mode-pill">
+                                  {SKILL_WORK_MODE_LABELS[mode] || mode}
+                                </span>
+                              ))}
+                              {entry.location && (
+                                <span className="registered-mode-pill is-loc">
+                                  <MapPin size={11} /> موقعیت ثبت‌شده
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="credential-delete-btn"
+                            onClick={() => void onDeleteWorkerSkill(entry.skill_id)}
+                            disabled={deletingSkillId === entry.skill_id}
+                            aria-label={`حذف ${entry.skill_name}`}
+                            title="حذف مهارت"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))
+                    : profile?.worker_profile?.skills.map((sk) => (
+                        <div key={sk.id} className="registered-skill-item">
+                          <div className="registered-skill-info">
+                            <strong>{sk.name}</strong>
+                          </div>
+                          <button
+                            type="button"
+                            className="credential-delete-btn"
+                            onClick={() => void onDeleteWorkerSkill(sk.id)}
+                            disabled={deletingSkillId === sk.id}
+                            aria-label={`حذف ${sk.name}`}
+                            title="حذف مهارت"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                </div>
+              </section>
+            ) : null}
+
+            {/* Add / Configure One Skill at a Time (Radio selection -> resets blank after save) */}
             <section className="settings-editor-card">
               <form className="form-stack" onSubmit={(e) => void onSaveSkillsAndScope(e)} noValidate>
                 <div className="section-box">
                   <h2 className="section-title">
-                    <Sparkles size={15} /> انتخاب و ثبت مهارت‌ها *
+                    <Sparkles size={15} /> انتخاب و ثبت مهارت *
                   </h2>
                   {skillsTree.map((category) => (
                     <div key={category.id} className="skill-group">
@@ -591,16 +667,17 @@ export function ProfileSettingsPage() {
                       <div className="chip-list">
                         {(category.children.length > 0 ? category.children : [category]).map(
                           (skill) => {
-                            const checked = selectedSkillIds.includes(skill.id);
+                            const selected = selectedSkill?.id === skill.id;
                             return (
                               <label
                                 key={skill.id}
-                                className={`chip-option ${checked ? 'is-checked' : ''}`}
+                                className={`chip-option ${selected ? 'is-checked' : ''}`}
                               >
                                 <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleSkill(skill.id)}
+                                  type="radio"
+                                  name="worker_skill_radio"
+                                  checked={selected}
+                                  onChange={() => selectSkill(skill)}
                                 />
                                 <span>{skill.name}</span>
                               </label>
@@ -612,42 +689,70 @@ export function ProfileSettingsPage() {
                   ))}
                 </div>
 
-                <div className="section-box">
-                  <h2 className="section-title">
-                    <MapPin size={15} /> شیوه همکاری و محدوده کاری *
-                  </h2>
-                  <div className="checkbox-row">
-                    {WORK_MODE_OPTIONS.map((mode) => (
-                      <label key={mode.value} className="check-item">
+                {selectedSkill && (
+                  <div className="section-box">
+                    <h2 className="section-title">
+                      <MapPin size={15} /> شیوه همکاری برای «{selectedSkill.name}» *
+                    </h2>
+                    <div className="checkbox-row">
+                      <label className="check-item">
                         <input
                           type="checkbox"
-                          checked={selectedWorkModes.includes(mode.value)}
-                          onChange={() => toggleWorkMode(mode.value)}
+                          checked={selectedWorkModes.includes('employer_location')}
+                          onChange={() => toggleWorkMode('employer_location')}
                         />
-                        <span>{mode.label}</span>
+                        <span>در موقعیت کارفرما</span>
                       </label>
-                    ))}
+
+                      {Boolean(selectedSkill.supports_worker_location) && (
+                        <label className="check-item">
+                          <input
+                            type="checkbox"
+                            checked={selectedWorkModes.includes('worker_location')}
+                            onChange={() => toggleWorkMode('worker_location')}
+                          />
+                          <span>در موقعیت خودم</span>
+                        </label>
+                      )}
+
+                      {Boolean(selectedSkill.supports_remote) && (
+                        <label className="check-item">
+                          <input
+                            type="checkbox"
+                            checked={selectedWorkModes.includes('remote')}
+                            onChange={() => toggleWorkMode('remote')}
+                          />
+                          <span>دورکاری</span>
+                        </label>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                <LocationPickerCard
-                  title="محدوده مکانی و موقعیت روی نقشه (اختیاری)"
-                  lat={locationValue ? String(locationValue.lat) : ''}
-                  lng={locationValue ? String(locationValue.lng) : ''}
-                  showAddressInput={false}
-                  onLocationChange={({ lat, lng }) => {
-                    const parsedLat = Number.parseFloat(lat);
-                    const parsedLng = Number.parseFloat(lng);
-                    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
-                      setLocationValue({ lat: parsedLat, lng: parsedLng });
-                    } else {
-                      setLocationValue(null);
-                    }
-                  }}
-                />
+                {selectedSkill && selectedWorkModes.includes('worker_location') && (
+                  <LocationPickerCard
+                    title="محدوده مکانی و موقعیت روی نقشه (اختیاری)"
+                    lat={locationValue ? String(locationValue.lat) : ''}
+                    lng={locationValue ? String(locationValue.lng) : ''}
+                    showAddressInput={false}
+                    onLocationChange={({ lat, lng }) => {
+                      const parsedLat = Number.parseFloat(lat);
+                      const parsedLng = Number.parseFloat(lng);
+                      if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+                        setLocationValue({ lat: parsedLat, lng: parsedLng });
+                      } else {
+                        setLocationValue(null);
+                      }
+                    }}
+                  />
+                )}
 
-                <button type="submit" className="btn-primary btn-full" disabled={savingWorker}>
-                  {savingWorker ? 'در حال ذخیره...' : 'ذخیره مهارت‌ها و محدوده کاری'}
+                <button
+                  type="submit"
+                  className="btn-primary btn-full"
+                  disabled={savingWorker || !selectedSkill}
+                >
+                  {savingWorker ? 'در حال ذخیره...' : 'ثبت و افزودن مهارت'}
                 </button>
               </form>
             </section>

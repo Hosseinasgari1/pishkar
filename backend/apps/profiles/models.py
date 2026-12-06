@@ -20,6 +20,8 @@ class SkillCategory(models.Model):
         blank=True,
         related_name="children",
     )
+    supports_remote = models.BooleanField(default=False)
+    supports_worker_location = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Skill category"
@@ -110,6 +112,43 @@ class WorkerProfile(models.Model):
 
     def __str__(self) -> str:
         return f"WorkerProfile({self.user.username})"
+
+
+class WorkerSkillSetting(models.Model):
+    """Per-skill work mode and optional worker-location coordinates for a worker."""
+
+    class SkillWorkMode(models.TextChoices):
+        EMPLOYER_LOCATION = "employer_location", "در موقعیت کارفرما"
+        WORKER_LOCATION = "worker_location", "در موقعیت خودم"
+        REMOTE = "remote", "دورکاری"
+
+    worker_profile = models.ForeignKey(
+        WorkerProfile,
+        on_delete=models.CASCADE,
+        related_name="skill_settings",
+    )
+    skill = models.ForeignKey(
+        SkillCategory,
+        on_delete=models.CASCADE,
+        related_name="worker_settings",
+    )
+    work_modes = models.JSONField(default=list, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["worker_profile", "skill"],
+                name="unique_skill_setting_per_worker",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"WorkerSkillSetting({self.worker_profile.user.username}, {self.skill.name})"
 
 
 class EmployerProfile(models.Model):

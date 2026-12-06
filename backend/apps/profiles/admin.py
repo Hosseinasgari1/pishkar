@@ -8,13 +8,15 @@ from apps.profiles.models import (
     UserFollow,
     WorkerCredential,
     WorkerProfile,
+    WorkerSkillSetting,
 )
 
 
 @admin.register(SkillCategory)
 class SkillCategoryAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "parent")
-    list_filter = ("parent",)
+    list_display = ("id", "name", "parent", "supports_remote", "supports_worker_location")
+    list_filter = ("parent", "supports_remote", "supports_worker_location")
+    list_editable = ("supports_remote", "supports_worker_location")
     search_fields = ("name",)
 
 
@@ -38,6 +40,13 @@ class WorkerProfileAdmin(admin.ModelAdmin):
     list_display = ("user", "work_modes", "latitude", "longitude")
     search_fields = ("user__username",)
     filter_horizontal = ("skills",)
+
+
+@admin.register(WorkerSkillSetting)
+class WorkerSkillSettingAdmin(admin.ModelAdmin):
+    list_display = ("id", "worker_profile", "skill", "work_modes", "latitude", "longitude")
+    list_filter = ("skill",)
+    search_fields = ("worker_profile__user__username", "skill__name")
 
 
 @admin.register(EmployerProfile)

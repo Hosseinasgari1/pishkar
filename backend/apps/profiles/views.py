@@ -24,6 +24,7 @@ from apps.profiles.models import (
     UserFollow,
     WorkerCredential,
     WorkerProfile,
+    WorkerSkillSetting,
 )
 from apps.profiles.serializers import (
     MePatchSerializer,
@@ -34,10 +35,13 @@ from apps.profiles.serializers import (
     SkillCategoryTreeSerializer,
     WorkerCredentialCreateSerializer,
     WorkerCredentialSerializer,
+    WorkerSkillSettingSerializer,
+    WorkerSkillSettingUpsertSerializer,
     build_profile_payload,
     build_public_worker_payload,
     serialize_feed_showcase_item,
     serialize_public_creator,
+    sync_worker_profile_from_settings,
 )
 
 
@@ -286,6 +290,75 @@ class SkillCategoryListView(APIView):
         roots = SkillCategory.objects.filter(parent__isnull=True).prefetch_related("children")
         serializer = SkillCategoryTreeSerializer(roots, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class WorkerSkillSettingListCreateView(APIView):
+    """Add or update a single worker skill with its per-skill work modes & optional location."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
+        settings_qs = WorkerSkillSetting.objects.filter(
+            worker_profile=worker_profile
+        ).select_related("skill", "skill__parent")
+        return Response(
+            WorkerSkillSettingSerializer(settings_qs, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def post(self, request):
+        if not request.user.is_phone_verified:
+            return Response(
+                {"detail": "ابتدا شماره موبایل خود را تایید کنید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = WorkerSkillSettingUpsertSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated = serializer.validated_data
+        skill = validated["skill_obj"]
+        modes = validated["work_modes"]
+        location = validated.get("location")
+
+        with transaction.atomic():
+            worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
+            WorkerSkillSetting.objects.update_or_create(
+                worker_profile=worker_profile,
+                skill=skill,
+                defaults={
+                    "work_modes": modes,
+                    "latitude": location["lat"] if location is not None else None,
+                    "longitude": location["lng"] if location is not None else None,
+                },
+            )
+            sync_worker_profile_from_settings(worker_profile)
+
+        match_open_requests_for_worker(request.user)
+        return Response(
+            build_profile_payload(request.user, request=request),
+            status=status.HTTP_200_OK,
+        )
+
+
+class WorkerSkillSettingDeleteView(APIView):
+    """Remove a single configured skill from a worker's profile."""
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, skill_id: int):
+        worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
+        deleted_count, _ = WorkerSkillSetting.objects.filter(
+            worker_profile=worker_profile,
+            skill_id=skill_id,
+        ).delete()
+        if not deleted_count:
+            worker_profile.skills.remove(skill_id)
+        sync_worker_profile_from_settings(worker_profile)
+        return Response(
+            build_profile_payload(request.user, request=request),
+            status=status.HTTP_200_OK,
+        )
 
 
 class PortfolioListCreateView(APIView):
