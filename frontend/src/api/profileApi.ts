@@ -116,6 +116,7 @@ export const profileApi = {
   async createCredential(input: WorkerCredentialCreateInput): Promise<WorkerCredential> {
     if (input.document_image instanceof File) {
       const formData = new FormData();
+      if (input.skill_id != null) formData.append('skill_id', String(input.skill_id));
       formData.append('kind', input.kind);
       formData.append('title', input.title);
       if (input.organization) formData.append('organization', input.organization);
@@ -127,6 +128,7 @@ export const profileApi = {
     }
 
     const { data } = await apiClient.post<WorkerCredential>('/me/credentials/', {
+      ...(input.skill_id != null ? { skill_id: input.skill_id } : {}),
       kind: input.kind,
       title: input.title,
       organization: input.organization || '',

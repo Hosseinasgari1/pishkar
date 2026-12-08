@@ -332,11 +332,15 @@ class PortfolioItemCreateSerializer(serializers.ModelSerializer):
 
 class WorkerCredentialSerializer(serializers.ModelSerializer):
     document_image = serializers.SerializerMethodField()
+    skill_id = serializers.SerializerMethodField()
+    skill_name = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkerCredential
         fields = (
             "id",
+            "skill_id",
+            "skill_name",
             "kind",
             "title",
             "organization",
@@ -349,11 +353,32 @@ class WorkerCredentialSerializer(serializers.ModelSerializer):
     def get_document_image(self, obj: WorkerCredential) -> str | None:
         return _abs_media_url(obj.document_image, self.context.get("request"))
 
+    def get_skill_id(self, obj: WorkerCredential) -> int | None:
+        return obj.skill_id
+
+    def get_skill_name(self, obj: WorkerCredential) -> str | None:
+        return obj.skill.name if obj.skill_id and obj.skill else None
+
 
 class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
+    skill_id = serializers.PrimaryKeyRelatedField(
+        queryset=SkillCategory.objects.all(),
+        source="skill",
+        required=False,
+        allow_null=True,
+    )
+
     class Meta:
         model = WorkerCredential
-        fields = ("kind", "title", "organization", "period", "description", "document_image")
+        fields = (
+            "skill_id",
+            "kind",
+            "title",
+            "organization",
+            "period",
+            "description",
+            "document_image",
+        )
 
     def validate_title(self, value: str) -> str:
         cleaned = value.strip()
@@ -384,7 +409,7 @@ def _build_showcase_shared_data(user: User, request=None) -> dict:
     )
 
     portfolio_items = list(PortfolioItem.objects.filter(user=user))
-    credentials = list(WorkerCredential.objects.filter(user=user))
+    credentials = list(WorkerCredential.objects.filter(user=user).select_related("skill"))
     skill_settings = list(
         WorkerSkillSetting.objects.filter(worker_profile=worker_profile)
         .select_related("skill", "skill__parent")

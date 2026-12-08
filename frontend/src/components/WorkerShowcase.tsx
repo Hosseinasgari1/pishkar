@@ -484,6 +484,12 @@ export function WorkerShowcase({
                   </div>
 
                   <h3 className="credential-title">{cred.title}</h3>
+                  {cred.skill_name && (
+                    <div className="credential-org">
+                      <Sparkles size={13} />
+                      <span>مهارت: {cred.skill_name}</span>
+                    </div>
+                  )}
                   {cred.organization && (
                     <div className="credential-org">
                       <Building2 size={13} />

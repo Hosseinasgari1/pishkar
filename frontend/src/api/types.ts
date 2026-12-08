@@ -148,6 +148,8 @@ export type WorkerCredentialKind = 'experience' | 'certificate';
 
 export interface WorkerCredential {
   id: number;
+  skill_id?: number | null;
+  skill_name?: string | null;
   kind: WorkerCredentialKind;
   title: string;
   organization: string;
@@ -158,6 +160,7 @@ export interface WorkerCredential {
 }
 
 export interface WorkerCredentialCreateInput {
+  skill_id?: number | null;
   kind: WorkerCredentialKind;
   title: string;
   organization?: string;

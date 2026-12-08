@@ -208,6 +208,13 @@ class WorkerCredential(models.Model):
         on_delete=models.CASCADE,
         related_name="credentials",
     )
+    skill = models.ForeignKey(
+        SkillCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="credentials",
+    )
     kind = models.CharField(
         max_length=16,
         choices=Kind.choices,

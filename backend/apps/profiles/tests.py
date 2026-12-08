@@ -352,6 +352,7 @@ class MeAndProfileTests(APITestCase):
                 cert_res = self.client.post(
                     credentials_url,
                     {
+                        "skill_id": skill.id,
                         "kind": "certificate",
                         "title": "مدرک فنی‌حرفه‌ای برق",
                         "organization": "سازمان فنی و حرفه‌ای",
@@ -362,6 +363,8 @@ class MeAndProfileTests(APITestCase):
                 )
                 self.assertEqual(cert_res.status_code, status.HTTP_201_CREATED)
                 self.assertIsNotNone(cert_res.data["document_image"])
+                self.assertEqual(cert_res.data["skill_id"], skill.id)
+                self.assertEqual(cert_res.data["skill_name"], skill.name)
 
                 viewer = User.objects.create_user(
                     username="employer_viewer",

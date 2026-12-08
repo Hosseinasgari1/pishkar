@@ -403,7 +403,7 @@ class CredentialListCreateView(APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get(self, request):
-        items = WorkerCredential.objects.filter(user=request.user)
+        items = WorkerCredential.objects.filter(user=request.user).select_related("skill")
         return Response(
             WorkerCredentialSerializer(items, many=True, context={"request": request}).data,
             status=status.HTTP_200_OK,

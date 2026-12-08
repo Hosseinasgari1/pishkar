@@ -112,7 +112,8 @@ export function ProfileSettingsPage() {
 
   // Credential (Work history & Certificates) modal state inside "تنظیمات مهارت‌ها"
   const [addCredOpen, setAddCredOpen] = useState(false);
-  const [newCredKind, setNewCredKind] = useState<WorkerCredentialKind>('experience');
+  const [credSkillTarget, setCredSkillTarget] = useState<{ id: number; name: string } | null>(null);
+  const [newCredKind, setNewCredKind] = useState<WorkerCredentialKind>('certificate');
   const [newCredTitle, setNewCredTitle] = useState('');
   const [newCredOrg, setNewCredOrg] = useState('');
   const [newCredPeriod, setNewCredPeriod] = useState('');
@@ -350,7 +351,13 @@ export function ProfileSettingsPage() {
     }
   };
 
-  const openAddCredentialModal = (kind: WorkerCredentialKind) => {
+  const openAddCredentialModal = (
+    kind: WorkerCredentialKind,
+    targetSkill: { id: number; name: string } | null = selectedSkill
+      ? { id: selectedSkill.id, name: selectedSkill.name }
+      : null
+  ) => {
+    setCredSkillTarget(targetSkill);
     setNewCredKind(kind);
     setNewCredTitle('');
     setNewCredOrg('');
@@ -372,6 +379,7 @@ export function ProfileSettingsPage() {
     setCreatingCred(true);
     try {
       const created = await profileApi.createCredential({
+        skill_id: credSkillTarget?.id ?? null,
         kind: newCredKind,
         title: newCredTitle.trim(),
         organization: newCredOrg.trim(),
@@ -397,9 +405,9 @@ export function ProfileSettingsPage() {
       setProfile((prev) =>
         prev
           ? {
-              ...prev,
-              credentials: (prev.credentials || []).filter((c) => c.id !== id),
-            }
+            ...prev,
+            credentials: (prev.credentials || []).filter((c) => c.id !== id),
+          }
           : prev
       );
     } catch (err) {
@@ -635,53 +643,100 @@ export function ProfileSettingsPage() {
                 <h2 className="settings-group-heading">مهارت‌های ثبت‌شده در پروفایل</h2>
                 <div className="registered-skills-list">
                   {profile?.worker_profile?.skill_settings &&
-                  profile.worker_profile.skill_settings.length > 0
-                    ? profile.worker_profile.skill_settings.map((entry) => (
-                        <div key={entry.skill_id} className="registered-skill-item">
-                          <div className="registered-skill-info">
-                            <strong>{entry.skill_name}</strong>
-                            <div className="registered-skill-badges">
-                              {entry.work_modes.map((mode) => (
-                                <span key={mode} className="registered-mode-pill">
-                                  {SKILL_WORK_MODE_LABELS[mode] || mode}
-                                </span>
-                              ))}
-                              {entry.location && (
-                                <span className="registered-mode-pill is-loc">
-                                  <MapPin size={11} /> موقعیت ثبت‌شده
-                                </span>
-                              )}
+                    profile.worker_profile.skill_settings.length > 0
+                    ? profile.worker_profile.skill_settings.map((entry) => {
+                      const skillCreds = credentials.filter((c) => c.skill_id === entry.skill_id);
+                      return (
+                        <div key={entry.skill_id} className="registered-skill-item-wrap">
+                          <div className="registered-skill-item">
+                            <div className="registered-skill-info">
+                              <strong>{entry.skill_name}</strong>
+                              <div className="registered-skill-badges">
+                                {entry.work_modes.map((mode) => (
+                                  <span key={mode} className="registered-mode-pill">
+                                    {SKILL_WORK_MODE_LABELS[mode] || mode}
+                                  </span>
+                                ))}
+                                {entry.location && (
+                                  <span className="registered-mode-pill is-loc">
+                                    <MapPin size={11} /> موقعیت ثبت‌شده
+                                  </span>
+                                )}
+                                {skillCreds.length > 0 && (
+                                  <span className="registered-mode-pill">
+                                    <Award size={11} /> {skillCreds.length.toLocaleString('fa-IR')} مدرک/سابقه
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="registered-skill-actions">
+                              <button
+                                type="button"
+                                className="btn-ghost btn-sm"
+                                onClick={() =>
+                                  openAddCredentialModal('certificate', {
+                                    id: entry.skill_id,
+                                    name: entry.skill_name,
+                                  })
+                                }
+                                title={`افزودن مدرک یا سابقه برای ${entry.skill_name}`}
+                              >
+                                <Plus size={13} />
+                                <span>مدرک/سابقه</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="credential-delete-btn"
+                                onClick={() => void onDeleteWorkerSkill(entry.skill_id)}
+                                disabled={deletingSkillId === entry.skill_id}
+                                aria-label={`حذف ${entry.skill_name}`}
+                                title="حذف مهارت"
+                              >
+                                <Trash2 size={14} />
+                              </button>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            className="credential-delete-btn"
-                            onClick={() => void onDeleteWorkerSkill(entry.skill_id)}
-                            disabled={deletingSkillId === entry.skill_id}
-                            aria-label={`حذف ${entry.skill_name}`}
-                            title="حذف مهارت"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          {skillCreds.length > 0 && (
+                            <div className="registered-skill-creds">
+                              {skillCreds.map((cred) => (
+                                <div key={cred.id} className="registered-skill-cred-chip">
+                                  <span>
+                                    {cred.kind === 'certificate' ? 'مدرک: ' : 'سابقه: '}
+                                    {cred.title}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="credential-delete-btn"
+                                    onClick={() => void onDeleteCredential(cred.id)}
+                                    disabled={deletingCredId === cred.id}
+                                    aria-label={`حذف ${cred.title}`}
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      ))
+                      );
+                    })
                     : profile?.worker_profile?.skills.map((sk) => (
-                        <div key={sk.id} className="registered-skill-item">
-                          <div className="registered-skill-info">
-                            <strong>{sk.name}</strong>
-                          </div>
-                          <button
-                            type="button"
-                            className="credential-delete-btn"
-                            onClick={() => void onDeleteWorkerSkill(sk.id)}
-                            disabled={deletingSkillId === sk.id}
-                            aria-label={`حذف ${sk.name}`}
-                            title="حذف مهارت"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                      <div key={sk.id} className="registered-skill-item">
+                        <div className="registered-skill-info">
+                          <strong>{sk.name}</strong>
                         </div>
-                      ))}
+                        <button
+                          type="button"
+                          className="credential-delete-btn"
+                          onClick={() => void onDeleteWorkerSkill(sk.id)}
+                          disabled={deletingSkillId === sk.id}
+                          aria-label={`حذف ${sk.name}`}
+                          title="حذف مهارت"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
                 </div>
               </section>
             ) : null}
@@ -765,6 +820,137 @@ export function ProfileSettingsPage() {
                   </div>
                 )}
 
+                {selectedSkill && (
+                  <div className="section-box">
+                    <div className="showcase-card-header" style={{ marginBottom: '0.65rem' }}>
+                      <div className="showcase-card-title-wrap">
+                        <span className="showcase-card-icon showcase-card-icon--indigo">
+                          <Award size={16} />
+                        </span>
+                        <div>
+                          <h2 className="showcase-card-title">
+                            مدارک و سوابق مربوط به «{selectedSkill.name}»
+                          </h2>
+                          <p className="showcase-card-subtitle">
+                            گواهینامه‌ها و تجربیات کاری برای بررسی کارفرما
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="profile-add-item-btn"
+                        onClick={() =>
+                          openAddCredentialModal('certificate', {
+                            id: selectedSkill.id,
+                            name: selectedSkill.name,
+                          })
+                        }
+                      >
+                        <Plus size={15} />
+                        <span>افزودن مدرک یا سابقه</span>
+                      </button>
+                    </div>
+
+                    {(() => {
+                      const skillCreds = credentials.filter((c) => c.skill_id === selectedSkill.id);
+                      if (skillCreds.length === 0) {
+                        return (
+                          <div className="showcase-credentials-empty">
+                            <FileCheck2 size={24} />
+                            <p>هنوز مدرک یا سابقه کاری برای «{selectedSkill.name}» ثبت نکرده‌اید.</p>
+                            <div className="showcase-empty-actions">
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                onClick={() =>
+                                  openAddCredentialModal('certificate', {
+                                    id: selectedSkill.id,
+                                    name: selectedSkill.name,
+                                  })
+                                }
+                              >
+                                <Award size={14} />
+                                <span>ثبت مدرک / گواهینامه</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                onClick={() =>
+                                  openAddCredentialModal('experience', {
+                                    id: selectedSkill.id,
+                                    name: selectedSkill.name,
+                                  })
+                                }
+                              >
+                                <Briefcase size={14} />
+                                <span>ثبت سابقه کار</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="credentials-grid">
+                          {skillCreds.map((cred) => {
+                            const isCert = cred.kind === 'certificate';
+                            return (
+                              <article
+                                key={cred.id}
+                                className={`credential-card ${isCert ? 'is-cert' : 'is-exp'}`}
+                              >
+                                <div className="credential-card-top">
+                                  <span className={`credential-kind-pill ${isCert ? 'is-cert' : 'is-exp'}`}>
+                                    {isCert ? <Award size={13} /> : <Briefcase size={13} />}
+                                    <span>{isCert ? 'مدرک / گواهینامه' : 'سابقه کار'}</span>
+                                  </span>
+                                  <div className="credential-card-actions">
+                                    {cred.period && <span className="credential-period">{cred.period}</span>}
+                                    <button
+                                      type="button"
+                                      className="credential-delete-btn"
+                                      onClick={() => void onDeleteCredential(cred.id)}
+                                      disabled={deletingCredId === cred.id}
+                                      aria-label={`حذف ${cred.title}`}
+                                      title="حذف"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <h3 className="credential-title">{cred.title}</h3>
+                                {cred.organization && (
+                                  <div className="credential-org">
+                                    <Building2 size={13} />
+                                    <span>{cred.organization}</span>
+                                  </div>
+                                )}
+                                {cred.description && <p className="credential-desc">{cred.description}</p>}
+
+                                {cred.document_image && (
+                                  <button
+                                    type="button"
+                                    className="credential-doc-thumb-btn"
+                                    onClick={() =>
+                                      setPreviewDoc({
+                                        title: cred.title,
+                                        image: cred.document_image!,
+                                      })
+                                    }
+                                  >
+                                    <img src={cred.document_image} alt={cred.title} loading="lazy" />
+                                    <span>مشاهده تصویر مدرک</span>
+                                  </button>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
                 {selectedSkill && selectedWorkModes.includes('worker_location') && (
                   <LocationPickerCard
                     title="محدوده مکانی و موقعیت روی نقشه (اختیاری)"
@@ -791,113 +977,6 @@ export function ProfileSettingsPage() {
                   {savingWorker ? 'در حال ذخیره...' : 'ثبت و افزودن مهارت'}
                 </button>
               </form>
-            </section>
-
-            {/* Skill Credentials & Work History inside Skills Settings */}
-            <section className="settings-editor-card">
-              <div className="showcase-card-header">
-                <div className="showcase-card-title-wrap">
-                  <span className="showcase-card-icon showcase-card-icon--indigo">
-                    <Award size={16} />
-                  </span>
-                  <div>
-                    <h2 className="showcase-card-title">مدارک و سوابق مربوط به مهارت‌ها</h2>
-                    <p className="showcase-card-subtitle">
-                      گواهینامه‌ها و تجربیات کاری برای بررسی کارفرما
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="profile-add-item-btn"
-                  onClick={() => openAddCredentialModal('certificate')}
-                >
-                  <Plus size={15} />
-                  <span>افزودن مدرک یا سابقه</span>
-                </button>
-              </div>
-
-              {credentials.length === 0 ? (
-                <div className="showcase-credentials-empty">
-                  <FileCheck2 size={24} />
-                  <p>هنوز مدرک یا سابقه کاری ثبت نکرده‌اید.</p>
-                  <div className="showcase-empty-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={() => openAddCredentialModal('certificate')}
-                    >
-                      <Award size={14} />
-                      <span>ثبت مدرک / گواهینامه</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={() => openAddCredentialModal('experience')}
-                    >
-                      <Briefcase size={14} />
-                      <span>ثبت سابقه کار</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="credentials-grid">
-                  {credentials.map((cred) => {
-                    const isCert = cred.kind === 'certificate';
-                    return (
-                      <article
-                        key={cred.id}
-                        className={`credential-card ${isCert ? 'is-cert' : 'is-exp'}`}
-                      >
-                        <div className="credential-card-top">
-                          <span className={`credential-kind-pill ${isCert ? 'is-cert' : 'is-exp'}`}>
-                            {isCert ? <Award size={13} /> : <Briefcase size={13} />}
-                            <span>{isCert ? 'مدرک / گواهینامه' : 'سابقه کار'}</span>
-                          </span>
-                          <div className="credential-card-actions">
-                            {cred.period && <span className="credential-period">{cred.period}</span>}
-                            <button
-                              type="button"
-                              className="credential-delete-btn"
-                              onClick={() => void onDeleteCredential(cred.id)}
-                              disabled={deletingCredId === cred.id}
-                              aria-label={`حذف ${cred.title}`}
-                              title="حذف"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-
-                        <h3 className="credential-title">{cred.title}</h3>
-                        {cred.organization && (
-                          <div className="credential-org">
-                            <Building2 size={13} />
-                            <span>{cred.organization}</span>
-                          </div>
-                        )}
-                        {cred.description && <p className="credential-desc">{cred.description}</p>}
-
-                        {cred.document_image && (
-                          <button
-                            type="button"
-                            className="credential-doc-thumb-btn"
-                            onClick={() =>
-                              setPreviewDoc({
-                                title: cred.title,
-                                image: cred.document_image!,
-                              })
-                            }
-                          >
-                            <img src={cred.document_image} alt={cred.title} loading="lazy" />
-                            <span>مشاهده تصویر مدرک</span>
-                          </button>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
             </section>
           </div>
         ) : (
@@ -1092,7 +1171,9 @@ export function ProfileSettingsPage() {
                   {newCredKind === 'certificate' ? 'افزودن مدرک یا گواهینامه' : 'افزودن سابقه کاری'}
                 </h2>
                 <p className="sheet-modal-subtitle">
-                  مستندات مهارت برای ارزیابی کارفرما هنگام پذیرش کار
+                  {credSkillTarget
+                    ? `مربوط به مهارت «${credSkillTarget.name}» برای ارزیابی کارفرما`
+                    : 'مستندات مهارت برای ارزیابی کارفرما هنگام پذیرش کار'}
                 </p>
               </div>
               <button
