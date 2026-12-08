@@ -774,3 +774,88 @@ class MeAndProfileTests(APITestCase):
 
         cred_obj = WorkerCredential.objects.get(pk=cred_id)
         self.assertEqual(cred_obj.verification_status, WorkerCredential.VerificationStatus.VERIFIED)
+
+    def test_unified_work_case_video_progress_location_pishkar_and_employer_confirmation(self):
+        web_dev = SkillCategory.objects.get(pk=19)
+        employer = User.objects.create_user(
+            username="emp_confirm_user",
+            phone="09127770011",
+            password="StrongPassword!123",
+            is_active=True,
+            is_phone_verified=True,
+        )
+        Profile.objects.update_or_create(
+            user=employer,
+            defaults={"full_name": "کارفرمای تاییدکننده", "is_completed": True},
+        )
+
+        self._authenticate(self.user)
+        portfolio_url = reverse("me-portfolio")
+        confirmations_url = reverse("me-work-case-confirmations")
+
+        mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" + (b"\x00" * 32)
+        video_file = SimpleUploadedFile("demo.mp4", mp4_bytes, content_type="video/mp4")
+
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                # Video work case without separate title -> auto-derives title from description
+                res = self.client.post(
+                    portfolio_url,
+                    {
+                        "kind": "portfolio",
+                        "description": "طراحی و پیاده‌سازی داشبورد فروش آنلاین با React",
+                        "video": video_file,
+                        "skill_id": web_dev.id,
+                        "progress_percent": 85,
+                        "work_location_mode": "map",
+                        "lat": "35.701000",
+                        "lng": "51.402000",
+                        "employer_username": "@emp_confirm_user",
+                        "is_pishkar_project": "true",
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+                self.assertIsNotNone(res.data["video"])
+                self.assertIsNone(res.data["image"])
+                self.assertEqual(res.data["skill_id"], web_dev.id)
+                self.assertEqual(res.data["skill_name"], web_dev.name)
+                self.assertEqual(res.data["progress_percent"], 85)
+                self.assertEqual(res.data["work_location_mode"], "map")
+                self.assertTrue(res.data["is_pishkar_project"])
+                self.assertEqual(res.data["employer_confirmation_status"], "pending")
+                work_id = res.data["id"]
+
+                # Remote work case strips lat/lng cleanly
+                remote_res = self.client.post(
+                    portfolio_url,
+                    {
+                        "kind": "portfolio",
+                        "description": "ساخت ربات تستی از راه دور",
+                        "work_location_mode": "remote",
+                        "lat": "35.7",
+                        "lng": "51.4",
+                        "progress_percent": 100,
+                        "is_pishkar_project": False,
+                    },
+                    format="json",
+                )
+                self.assertEqual(remote_res.status_code, status.HTTP_201_CREATED)
+                self.assertIsNone(remote_res.data["lat"])
+                self.assertIsNone(remote_res.data["lng"])
+                self.assertEqual(remote_res.data["employer_confirmation_status"], "none")
+
+                # Employer receives notification in inbox and approves
+                self._authenticate(employer)
+                inbox = self.client.get(confirmations_url)
+                self.assertEqual(inbox.status_code, status.HTTP_200_OK)
+                self.assertEqual(inbox.data["pending_count"], 1)
+                self.assertEqual(inbox.data["results"][0]["id"], work_id)
+
+                approve_res = self.client.post(
+                    reverse("me-work-case-confirmation-respond", args=[work_id]),
+                    {"decision": "approve"},
+                    format="json",
+                )
+                self.assertEqual(approve_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(approve_res.data["employer_confirmation_status"], "verified")

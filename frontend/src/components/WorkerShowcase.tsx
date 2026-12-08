@@ -175,6 +175,7 @@ export function WorkerShowcase({
   const [lightboxItem, setLightboxItem] = useState<{
     title: string;
     image?: string | null;
+    video?: string | null;
     subtitle?: string;
     description?: string;
   } | null>(null);
@@ -567,52 +568,123 @@ export function WorkerShowcase({
             <div className="work-cases-stack">
               {portfolioList.length > 0 && (
                 <div className="portfolio-grid">
-                  {portfolioList.map((item) => (
-                    <article key={item.id} className="portfolio-card">
-                      <div className="portfolio-card-media">
-                        {item.image && (
-                          <img
-                            src={item.image}
-                            alt={item.title}
-                            loading="lazy"
-                            className="portfolio-card-clickable-img"
-                            onClick={() =>
-                              setLightboxItem({
-                                title: item.title,
-                                image: item.image,
-                                description: item.description || undefined,
-                              })
-                            }
-                          />
+                  {portfolioList.map((item) => {
+                    const progress =
+                      typeof item.progress_percent === 'number' ? item.progress_percent : 100;
+                    const locationLabel =
+                      item.work_location_mode === 'remote'
+                        ? 'دورکاری'
+                        : item.work_location_mode === 'map'
+                          ? 'ثبت‌شده روی نقشه'
+                          : null;
+                    return (
+                      <article key={item.id} className="portfolio-card">
+                        {(item.image || item.video) && (
+                          <div className="portfolio-card-media">
+                            {item.video ? (
+                              <video
+                                src={item.video}
+                                controls
+                                className="portfolio-card-clickable-img"
+                              />
+                            ) : (
+                              item.image && (
+                                <img
+                                  src={item.image}
+                                  alt={item.title}
+                                  loading="lazy"
+                                  className="portfolio-card-clickable-img"
+                                  onClick={() =>
+                                    setLightboxItem({
+                                      title: item.title,
+                                      image: item.image,
+                                      video: item.video,
+                                      description: item.description || undefined,
+                                    })
+                                  }
+                                />
+                              )
+                            )}
+
+                            <span className="portfolio-view-badge">
+                              <Eye size={13} />
+                              <span>{item.views_count}</span>
+                            </span>
+
+                            {isSelf && onDeletePortfolioItem && (
+                              <button
+                                type="button"
+                                className="portfolio-delete-btn"
+                                onClick={() => onDeletePortfolioItem(item.id)}
+                                disabled={deletingItemId === item.id}
+                                aria-label={`حذف ${item.title}`}
+                                title="حذف"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
                         )}
 
-                        <span className="portfolio-view-badge">
-                          <Eye size={13} />
-                          <span>{item.views_count}</span>
-                        </span>
+                        <div className="portfolio-card-body">
+                          <div className="workcase-card-badges">
+                            {item.skill_name && (
+                              <span className="registered-mode-pill">{item.skill_name}</span>
+                            )}
+                            {item.is_pishkar_project && (
+                              <span className="registered-mode-pill is-verified">پروژه پیشکار</span>
+                            )}
+                            {locationLabel && (
+                              <span className="registered-mode-pill">{locationLabel}</span>
+                            )}
+                            {item.employer_confirmation_status === 'verified' && (
+                              <span className="registered-mode-pill is-verified">
+                                تایید کارفرما: {item.employer_name || 'تاییدشده'}
+                              </span>
+                            )}
+                            {isSelf && item.employer_confirmation_status === 'pending' && (
+                              <span className="cred-status-pill is-pending">
+                                در انتظار تایید کارفرما
+                              </span>
+                            )}
+                            {isSelf && !item.image && !item.video && onDeletePortfolioItem && (
+                              <button
+                                type="button"
+                                className="credential-delete-btn"
+                                onClick={() => onDeletePortfolioItem(item.id)}
+                                disabled={deletingItemId === item.id}
+                                aria-label={`حذف ${item.title}`}
+                                title="حذف"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
 
-                        {isSelf && onDeletePortfolioItem && (
-                          <button
-                            type="button"
-                            className="portfolio-delete-btn"
-                            onClick={() => onDeletePortfolioItem(item.id)}
-                            disabled={deletingItemId === item.id}
-                            aria-label={`حذف ${item.title}`}
-                            title="حذف"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
+                          {item.description ? (
+                            <p className="portfolio-card-desc" style={{ WebkitLineClamp: 3 }}>
+                              {item.description}
+                            </p>
+                          ) : (
+                            <h3 className="portfolio-card-title">{item.title}</h3>
+                          )}
 
-                      <div className="portfolio-card-body">
-                        <h3 className="portfolio-card-title">{item.title}</h3>
-                        {item.description && (
-                          <p className="portfolio-card-desc">{item.description}</p>
-                        )}
-                      </div>
-                    </article>
-                  ))}
+                          <div className="workcase-card-progress">
+                            <div className="workcase-card-progress-meta">
+                              <span>وضعیت پیشرفت</span>
+                              <strong>{progress.toLocaleString('fa-IR')}٪</strong>
+                            </div>
+                            <div className="workcase-progress-track">
+                              <div
+                                className="workcase-progress-fill"
+                                style={{ width: `${progress}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
 
@@ -773,8 +845,12 @@ export function WorkerShowcase({
             >
               <X size={20} />
             </button>
-            {lightboxItem.image && (
-              <img src={lightboxItem.image} alt={lightboxItem.title} className="lightbox-img" />
+            {lightboxItem.video ? (
+              <video src={lightboxItem.video} controls className="lightbox-img" />
+            ) : (
+              lightboxItem.image && (
+                <img src={lightboxItem.image} alt={lightboxItem.title} className="lightbox-img" />
+              )
             )}
             <div className="lightbox-caption">
               <strong>{lightboxItem.title}</strong>

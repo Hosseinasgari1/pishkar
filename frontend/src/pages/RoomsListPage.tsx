@@ -20,6 +20,7 @@ import { profileApi } from '../api/profileApi';
 import {
   EmployerJobRequest,
   IncomingEndorsementRequest,
+  IncomingWorkCaseConfirmation,
   WorkerInboxResponse,
   WorkerInvite,
   WorkRoomSummary,
@@ -112,22 +113,30 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
   const [inbox, setInbox] = useState<WorkerInboxResponse | null>(null);
   const [verifications, setVerifications] = useState<IncomingEndorsementRequest[]>([]);
   const [respondingVerifId, setRespondingVerifId] = useState<number | null>(null);
+  const [workCaseConfirmations, setWorkCaseConfirmations] = useState<
+    IncomingWorkCaseConfirmation[]
+  >([]);
+  const [respondingWorkCaseId, setRespondingWorkCaseId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
-      const [roomsData, reqsData, inboxData, verifData] = await Promise.all([
+      const [roomsData, reqsData, inboxData, verifData, workCaseData] = await Promise.all([
         chatApi.listRooms(),
         jobsApi.listRequests(),
         jobsApi.getInvites(),
         profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
+        profileApi
+          .getIncomingWorkCaseConfirmations()
+          .catch(() => ({ pending_count: 0, results: [] })),
       ]);
       setRooms(roomsData);
       setRequests(reqsData);
       setInbox(inboxData);
       setVerifications(verifData.results || []);
+      setWorkCaseConfirmations(workCaseData.results || []);
       setError(null);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'دریافت اطلاعات پیام‌رسان با خطا مواجه شد.'));
@@ -135,6 +144,19 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       setIsLoading(false);
     }
   }, []);
+
+  const handleRespondWorkCase = async (id: number, decision: 'approve' | 'reject') => {
+    setRespondingWorkCaseId(id);
+    setError(null);
+    try {
+      const updated = await profileApi.respondWorkCaseConfirmation(id, decision);
+      setWorkCaseConfirmations((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'ثبت پاسخ تایید پرونده کاری ناموفق بود.'));
+    } finally {
+      setRespondingWorkCaseId(null);
+    }
+  };
 
   const handleRespondVerification = async (id: number, decision: 'approve' | 'reject') => {
     setRespondingVerifId(id);
@@ -282,9 +304,18 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
     () => verifications.filter((v) => v.verification_status === 'pending').length,
     [verifications]
   );
+  const pendingWorkCasesCount = useMemo(
+    () =>
+      workCaseConfirmations.filter((item) => item.employer_confirmation_status === 'pending')
+        .length,
+    [workCaseConfirmations]
+  );
   const unreadChatsTotal = useMemo(
-    () => rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0) + pendingVerificationsCount,
-    [rooms, pendingVerificationsCount]
+    () =>
+      rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0) +
+      pendingVerificationsCount +
+      pendingWorkCasesCount,
+    [rooms, pendingVerificationsCount, pendingWorkCasesCount]
   );
   const requestsAttentionCount = useMemo(
     () => requests.filter((r) => r.status === 'searching' && r.accepted_count > 0).length,
@@ -542,7 +573,9 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
           <p>در حال بارگذاری پیام‌رسان...</p>
         </div>
       ) : activeTab === 'chats' ? (
-        filteredRooms.length === 0 && verifications.length === 0 ? (
+        filteredRooms.length === 0 &&
+        verifications.length === 0 &&
+        workCaseConfirmations.length === 0 ? (
           <div className="panel-card" style={{ textAlign: 'center', padding: '2.5rem 1.2rem' }}>
             <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
               <MessageSquare size={24} />
@@ -621,11 +654,93 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
                       ) : (
                         <div className="verification-inbox-actions">
                           <span
-                            className={`pill ${
-                              verif.verification_status === 'verified' ? 'pill-success' : 'pill-danger'
-                            }`}
+                            className={`pill ${verif.verification_status === 'verified' ? 'pill-success' : 'pill-danger'
+                              }`}
                           >
                             {verif.verification_status === 'verified' ? 'تایید شد' : 'رد شد'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            {workCaseConfirmations.length > 0 && (
+              <section className="verification-inbox-section">
+                <div className="verification-inbox-heading">
+                  <Briefcase size={17} />
+                  <span>درخواست‌های تایید پرونده کاری (به‌عنوان کارفرما)</span>
+                  {pendingWorkCasesCount > 0 && (
+                    <span className="pill pill-info">
+                      {pendingWorkCasesCount.toLocaleString('fa-IR')} در انتظار تایید
+                    </span>
+                  )}
+                </div>
+                <div className="list-stack">
+                  {workCaseConfirmations.map((wc) => (
+                    <div key={`wc-${wc.id}`} className="verification-inbox-card">
+                      <div className="verification-inbox-top">
+                        <div className="room-avatar-box">
+                          {wc.worker_avatar ? (
+                            <img src={wc.worker_avatar} alt={wc.worker_name} />
+                          ) : (
+                            <UserIcon size={20} />
+                          )}
+                        </div>
+                        <div className="verification-inbox-info">
+                          <div className="verification-inbox-title">
+                            <strong>{wc.worker_name}</strong>
+                            <span className="verification-inbox-handle">@{wc.worker_username}</span>
+                            {wc.is_pishkar_project && (
+                              <span className="pill pill-info">پروژه پیشکار</span>
+                            )}
+                          </div>
+                          <p className="verification-inbox-desc">
+                            شما را به‌عنوان کارفرمای پرونده کاری{' '}
+                            <strong>«{wc.description || wc.title}»</strong>
+                            {wc.skill_name ? ` (${wc.skill_name})` : ''} معرفی کرده است.
+                          </p>
+                          <span className="room-list-time">
+                            پیشرفت: {wc.progress_percent.toLocaleString('fa-IR')}٪ •{' '}
+                            {formatMessageTime(wc.created_at)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {wc.employer_confirmation_status === 'pending' ? (
+                        <div className="verification-inbox-actions">
+                          <button
+                            type="button"
+                            className="btn-primary btn-sm"
+                            disabled={respondingWorkCaseId === wc.id}
+                            onClick={() => void handleRespondWorkCase(wc.id, 'approve')}
+                          >
+                            {respondingWorkCaseId === wc.id
+                              ? 'در حال ثبت...'
+                              : 'تایید می‌کنم (کارفرما بودم)'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={respondingWorkCaseId === wc.id}
+                            onClick={() => void handleRespondWorkCase(wc.id, 'reject')}
+                          >
+                            رد درخواست
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="verification-inbox-actions">
+                          <span
+                            className={`pill ${
+                              wc.employer_confirmation_status === 'verified'
+                                ? 'pill-success'
+                                : 'pill-danger'
+                            }`}
+                          >
+                            {wc.employer_confirmation_status === 'verified'
+                              ? 'تایید شد'
+                              : 'رد شد'}
                           </span>
                         </div>
                       )}

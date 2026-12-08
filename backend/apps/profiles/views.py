@@ -29,6 +29,7 @@ from apps.profiles.models import (
 )
 from apps.profiles.serializers import (
     IncomingEndorsementSerializer,
+    IncomingWorkCaseConfirmationSerializer,
     MePatchSerializer,
     PortfolioItemCreateSerializer,
     PortfolioItemSerializer,
@@ -368,7 +369,9 @@ class PortfolioListCreateView(APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get(self, request):
-        items = PortfolioItem.objects.filter(user=request.user)
+        items = PortfolioItem.objects.filter(user=request.user).select_related(
+            "skill", "employer", "employer__profile"
+        )
         return Response(
             PortfolioItemSerializer(items, many=True, context={"request": request}).data,
             status=status.HTTP_200_OK,
@@ -380,7 +383,10 @@ class PortfolioListCreateView(APIView):
                 {"detail": "ابتدا شماره موبایل خود را تایید کنید."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        serializer = PortfolioItemCreateSerializer(data=request.data)
+        serializer = PortfolioItemCreateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
         serializer.is_valid(raise_exception=True)
         item = serializer.save(user=request.user)
         return Response(
@@ -396,8 +402,87 @@ class PortfolioDeleteView(APIView):
         item = get_object_or_404(PortfolioItem, pk=pk, user=request.user)
         if item.image:
             item.image.delete(save=False)
+        if item.video:
+            item.video.delete(save=False)
         item.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class IncomingWorkCaseConfirmationListView(APIView):
+    """List work cases tagging the current user as the employer."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = (
+            PortfolioItem.objects.filter(
+                employer=request.user,
+                kind=PortfolioItem.Kind.PORTFOLIO,
+            )
+            .exclude(employer_confirmation_status=PortfolioItem.EmployerConfirmationStatus.NONE)
+            .select_related("user", "user__profile", "skill")
+            .order_by("-created_at", "-id")
+        )
+        items = list(qs)
+        pending_count = sum(
+            1
+            for item in items
+            if item.employer_confirmation_status == PortfolioItem.EmployerConfirmationStatus.PENDING
+        )
+        return Response(
+            {
+                "pending_count": pending_count,
+                "results": IncomingWorkCaseConfirmationSerializer(
+                    items, many=True, context={"request": request}
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RespondWorkCaseConfirmationView(APIView):
+    """Approve or reject a worker's claim that the current user was the employer."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        decision = (request.data.get("decision") or "").strip().lower()
+        if decision not in {"approve", "reject"}:
+            return Response(
+                {"detail": "مقدار decision باید approve یا reject باشد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            item = get_object_or_404(
+                PortfolioItem.objects.select_for_update().select_related(
+                    "user", "user__profile", "skill"
+                ),
+                pk=pk,
+                employer=request.user,
+                kind=PortfolioItem.Kind.PORTFOLIO,
+            )
+            if (
+                item.employer_confirmation_status
+                != PortfolioItem.EmployerConfirmationStatus.PENDING
+            ):
+                return Response(
+                    {"detail": "به این درخواست تایید قبلاً پاسخ داده شده است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            item.employer_confirmation_status = (
+                PortfolioItem.EmployerConfirmationStatus.VERIFIED
+                if decision == "approve"
+                else PortfolioItem.EmployerConfirmationStatus.REJECTED
+            )
+            item.employer_responded_at = timezone.now()
+            item.save(update_fields=["employer_confirmation_status", "employer_responded_at"])
+
+        return Response(
+            IncomingWorkCaseConfirmationSerializer(item, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class CredentialListCreateView(APIView):

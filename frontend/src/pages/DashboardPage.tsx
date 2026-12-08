@@ -203,10 +203,16 @@ export function DashboardPage() {
         )}
       </header>
 
-      {post.image && (
-        <Link to={`/workers/${post.author.id}`} className="feed-post-media">
-          <img src={post.image} alt={post.title} loading="lazy" />
-        </Link>
+      {post.video ? (
+        <div className="feed-post-media">
+          <video src={post.video} controls style={{ width: '100%', maxHeight: '360px', display: 'block' }} />
+        </div>
+      ) : (
+        post.image && (
+          <Link to={`/workers/${post.author.id}`} className="feed-post-media">
+            <img src={post.image} alt={post.title} loading="lazy" />
+          </Link>
+        )
       )}
 
       <div className="feed-post-footer">

@@ -5,6 +5,8 @@ import {
   HomeFeedResponse,
   IncomingEndorsementListResponse,
   IncomingEndorsementRequest,
+  IncomingWorkCaseConfirmation,
+  IncomingWorkCaseConfirmationListResponse,
   PortfolioItem,
   PortfolioItemCreateInput,
   ProfilePayload,
@@ -89,14 +91,31 @@ export const profileApi = {
   },
 
   async createPortfolioItem(input: PortfolioItemCreateInput): Promise<PortfolioItem> {
-    if (input.image instanceof File) {
+    const hasFile = input.image instanceof File || input.video instanceof File;
+    if (hasFile) {
       const formData = new FormData();
       formData.append('kind', input.kind);
-      formData.append('title', input.title);
+      if (input.title) formData.append('title', input.title);
       if (input.description) formData.append('description', input.description);
-      formData.append('image', input.image);
+      if (input.image instanceof File) formData.append('image', input.image);
+      if (input.video instanceof File) formData.append('video', input.video);
       if (input.price !== undefined && input.price !== null) {
         formData.append('price', String(input.price));
+      }
+      if (input.skill_id != null) formData.append('skill_id', String(input.skill_id));
+      if (input.progress_percent !== undefined) {
+        formData.append('progress_percent', String(input.progress_percent));
+      }
+      if (input.work_location_mode) {
+        formData.append('work_location_mode', input.work_location_mode);
+      }
+      if (input.lat != null) formData.append('lat', String(input.lat));
+      if (input.lng != null) formData.append('lng', String(input.lng));
+      if (input.employer_username) {
+        formData.append('employer_username', input.employer_username);
+      }
+      if (input.is_pishkar_project !== undefined) {
+        formData.append('is_pishkar_project', input.is_pishkar_project ? 'true' : 'false');
       }
       const { data } = await apiClient.post<PortfolioItem>('/me/portfolio/', formData);
       return data;
@@ -104,15 +123,44 @@ export const profileApi = {
 
     const { data } = await apiClient.post<PortfolioItem>('/me/portfolio/', {
       kind: input.kind,
-      title: input.title,
+      ...(input.title ? { title: input.title } : {}),
       description: input.description || '',
       ...(input.price !== undefined && input.price !== null ? { price: input.price } : {}),
+      ...(input.skill_id != null ? { skill_id: input.skill_id } : {}),
+      ...(input.progress_percent !== undefined
+        ? { progress_percent: input.progress_percent }
+        : {}),
+      ...(input.work_location_mode ? { work_location_mode: input.work_location_mode } : {}),
+      ...(input.lat != null ? { lat: input.lat } : {}),
+      ...(input.lng != null ? { lng: input.lng } : {}),
+      ...(input.employer_username ? { employer_username: input.employer_username } : {}),
+      ...(input.is_pishkar_project !== undefined
+        ? { is_pishkar_project: input.is_pishkar_project }
+        : {}),
     });
     return data;
   },
 
   async deletePortfolioItem(id: number): Promise<void> {
     await apiClient.delete(`/me/portfolio/${id}/`);
+  },
+
+  async getIncomingWorkCaseConfirmations(): Promise<IncomingWorkCaseConfirmationListResponse> {
+    const { data } = await apiClient.get<IncomingWorkCaseConfirmationListResponse>(
+      '/me/work-case-confirmations/'
+    );
+    return data;
+  },
+
+  async respondWorkCaseConfirmation(
+    id: number,
+    decision: 'approve' | 'reject'
+  ): Promise<IncomingWorkCaseConfirmation> {
+    const { data } = await apiClient.post<IncomingWorkCaseConfirmation>(
+      `/me/work-case-confirmations/${id}/respond/`,
+      { decision }
+    );
+    return data;
   },
 
   async createCredential(input: WorkerCredentialCreateInput): Promise<WorkerCredential> {

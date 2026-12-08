@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.common.utils import (
@@ -166,11 +167,21 @@ class EmployerProfile(models.Model):
 
 
 class PortfolioItem(models.Model):
-    """Portfolio sample or store product displayed on a user's profile showcase."""
+    """Unified work case (portfolio / work record) or store product on a user's showcase."""
 
     class Kind(models.TextChoices):
         PORTFOLIO = "portfolio", "نمونه کار"
         PRODUCT = "product", "محصول فروشگاهی"
+
+    class WorkLocationMode(models.TextChoices):
+        REMOTE = "remote", "دورکاری"
+        MAP = "map", "انتخاب از روی نقشه"
+
+    class EmployerConfirmationStatus(models.TextChoices):
+        NONE = "none", "بدون درخواست"
+        PENDING = "pending", "در انتظار تایید کارفرما"
+        VERIFIED = "verified", "تایید شده توسط کارفرما"
+        REJECTED = "rejected", "رد شده توسط کارفرما"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -185,7 +196,41 @@ class PortfolioItem(models.Model):
     title = models.CharField(max_length=150)
     description = models.TextField(blank=True, default="")
     image = models.ImageField(upload_to="portfolio/", blank=True, null=True)
+    video = models.FileField(upload_to="portfolio/videos/", blank=True, null=True)
     price = models.PositiveBigIntegerField(null=True, blank=True)
+    skill = models.ForeignKey(
+        SkillCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="portfolio_items",
+    )
+    progress_percent = models.PositiveSmallIntegerField(
+        default=100,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+    work_location_mode = models.CharField(
+        max_length=16,
+        choices=WorkLocationMode.choices,
+        blank=True,
+        default="",
+    )
+    lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    employer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="employer_work_cases",
+    )
+    employer_confirmation_status = models.CharField(
+        max_length=16,
+        choices=EmployerConfirmationStatus.choices,
+        default=EmployerConfirmationStatus.NONE,
+    )
+    employer_responded_at = models.DateTimeField(null=True, blank=True)
+    is_pishkar_project = models.BooleanField(default=False)
     views_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 

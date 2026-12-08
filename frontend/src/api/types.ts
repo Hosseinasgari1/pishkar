@@ -124,6 +124,8 @@ export interface EmployerProfileData {
 }
 
 export type PortfolioItemKind = 'portfolio' | 'product';
+export type WorkCaseLocationMode = 'remote' | 'map' | '';
+export type EmployerConfirmationStatus = 'none' | 'pending' | 'verified' | 'rejected';
 
 export interface PortfolioItem {
   id: number;
@@ -131,17 +133,62 @@ export interface PortfolioItem {
   title: string;
   description?: string;
   image: string | null;
+  video?: string | null;
   price: number | null;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  progress_percent?: number;
+  work_location_mode?: WorkCaseLocationMode;
+  lat?: string | null;
+  lng?: string | null;
+  employer_id?: number | null;
+  employer_name?: string | null;
+  employer_username?: string | null;
+  employer_confirmation_status?: EmployerConfirmationStatus;
+  employer_confirmation_status_label?: string;
+  employer_responded_at?: string | null;
+  is_pishkar_project?: boolean;
   views_count: number;
   created_at: string;
 }
 
 export interface PortfolioItemCreateInput {
   kind: PortfolioItemKind;
-  title: string;
+  title?: string;
   description?: string;
   image?: File | null;
+  video?: File | null;
   price?: number | null;
+  skill_id?: number | null;
+  progress_percent?: number;
+  work_location_mode?: WorkCaseLocationMode;
+  lat?: number | null;
+  lng?: number | null;
+  employer_username?: string;
+  is_pishkar_project?: boolean;
+}
+
+export interface IncomingWorkCaseConfirmation {
+  id: number;
+  worker_id: number;
+  worker_name: string;
+  worker_username: string;
+  worker_avatar: string | null;
+  skill_name: string | null;
+  title: string;
+  description: string;
+  image: string | null;
+  video: string | null;
+  progress_percent: number;
+  is_pishkar_project: boolean;
+  employer_confirmation_status: EmployerConfirmationStatus;
+  created_at: string;
+  employer_responded_at: string | null;
+}
+
+export interface IncomingWorkCaseConfirmationListResponse {
+  pending_count: number;
+  results: IncomingWorkCaseConfirmation[];
 }
 
 export type WorkerCredentialKind = 'experience' | 'certificate';

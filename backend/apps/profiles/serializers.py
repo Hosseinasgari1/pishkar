@@ -298,35 +298,211 @@ def _abs_media_url(file_field, request=None) -> str | None:
 
 class PortfolioItemSerializer(serializers.ModelSerializer):
     image = serializers.SerializerMethodField()
+    video = serializers.SerializerMethodField()
+    skill_id = serializers.SerializerMethodField()
+    skill_name = serializers.SerializerMethodField()
+    employer_id = serializers.SerializerMethodField()
+    employer_name = serializers.SerializerMethodField()
+    employer_username = serializers.SerializerMethodField()
+    employer_confirmation_status_label = serializers.SerializerMethodField()
 
     class Meta:
         model = PortfolioItem
-        fields = ("id", "kind", "title", "description", "image", "price", "views_count", "created_at")
+        fields = (
+            "id",
+            "kind",
+            "title",
+            "description",
+            "image",
+            "video",
+            "price",
+            "skill_id",
+            "skill_name",
+            "progress_percent",
+            "work_location_mode",
+            "lat",
+            "lng",
+            "employer_id",
+            "employer_name",
+            "employer_username",
+            "employer_confirmation_status",
+            "employer_confirmation_status_label",
+            "employer_responded_at",
+            "is_pishkar_project",
+            "views_count",
+            "created_at",
+        )
 
     def get_image(self, obj: PortfolioItem) -> str | None:
         return _abs_media_url(obj.image, self.context.get("request"))
 
+    def get_video(self, obj: PortfolioItem) -> str | None:
+        return _abs_media_url(obj.video, self.context.get("request"))
+
+    def get_skill_id(self, obj: PortfolioItem) -> int | None:
+        return obj.skill_id
+
+    def get_skill_name(self, obj: PortfolioItem) -> str | None:
+        return obj.skill.name if obj.skill_id and obj.skill else None
+
+    def get_employer_id(self, obj: PortfolioItem) -> int | None:
+        return obj.employer_id
+
+    def get_employer_name(self, obj: PortfolioItem) -> str | None:
+        if not obj.employer_id or not obj.employer:
+            return None
+        profile = getattr(obj.employer, "profile", None)
+        return profile.full_name if profile and profile.full_name else obj.employer.username
+
+    def get_employer_username(self, obj: PortfolioItem) -> str | None:
+        request = self.context.get("request")
+        if request is not None and getattr(request.user, "id", None) == obj.user_id and obj.employer_id:
+            return obj.employer.username
+        return None
+
+    def get_employer_confirmation_status_label(self, obj: PortfolioItem) -> str:
+        return obj.get_employer_confirmation_status_display()
+
 
 class PortfolioItemCreateSerializer(serializers.ModelSerializer):
+    title = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    skill_id = serializers.PrimaryKeyRelatedField(
+        queryset=SkillCategory.objects.all(),
+        source="skill",
+        required=False,
+        allow_null=True,
+    )
+    employer_username = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        default="",
+    )
+    lat = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+    lng = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+
     class Meta:
         model = PortfolioItem
-        fields = ("kind", "title", "description", "image", "price")
+        fields = (
+            "kind",
+            "title",
+            "description",
+            "image",
+            "video",
+            "price",
+            "skill_id",
+            "progress_percent",
+            "work_location_mode",
+            "lat",
+            "lng",
+            "employer_username",
+            "is_pishkar_project",
+        )
 
     def validate_title(self, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise serializers.ValidationError("عنوان الزامی است.")
-        return cleaned
+        return value.strip()
 
     def validate_description(self, value: str) -> str:
         return value.strip()
 
+    def validate_progress_percent(self, value: int) -> int:
+        if value < 0 or value > 100:
+            raise serializers.ValidationError("درصد پیشرفت کار باید بین ۰ تا ۱۰۰ باشد.")
+        return value
+
+    def validate_lat(self, value: Decimal | None) -> Decimal | None:
+        if value is not None and (value < Decimal("-90") or value > Decimal("90")):
+            raise serializers.ValidationError("عرض جغرافیایی نامعتبر است.")
+        return value
+
+    def validate_lng(self, value: Decimal | None) -> Decimal | None:
+        if value is not None and (value < Decimal("-180") or value > Decimal("180")):
+            raise serializers.ValidationError("طول جغرافیایی نامعتبر است.")
+        return value
+
+    def validate_video(self, value):
+        if value is not None:
+            from apps.jobs.media import validate_uploaded_media
+
+            validated = validate_uploaded_media(value, requested_kind="video")
+            value.name = f"workcase.{validated.extension}"
+        return value
+
     def validate(self, attrs):
         kind = attrs.get("kind") or PortfolioItem.Kind.PORTFOLIO
+        title = (attrs.get("title") or "").strip()
+        description = (attrs.get("description") or "").strip()
         image = attrs.get("image")
+        video = attrs.get("video")
+        skill = attrs.get("skill")
+        raw_employer = attrs.pop("employer_username", "") or ""
+        employer_username = raw_employer.strip().lstrip("@")
+        work_location_mode = attrs.get("work_location_mode") or ""
+        lat = attrs.get("lat")
+        lng = attrs.get("lng")
+        request = self.context.get("request")
+        current_user = getattr(request, "user", None)
 
-        if kind in (PortfolioItem.Kind.PORTFOLIO, PortfolioItem.Kind.PRODUCT) and not image:
-            raise serializers.ValidationError({"image": "انتخاب تصویر برای این نوع محتوا الزامی است."})
+        if kind == PortfolioItem.Kind.PRODUCT:
+            if not title:
+                raise serializers.ValidationError({"title": "عنوان محصول الزامی است."})
+            if not image:
+                raise serializers.ValidationError({"image": "انتخاب تصویر برای محصول الزامی است."})
+            attrs["lat"] = None
+            attrs["lng"] = None
+            attrs["work_location_mode"] = ""
+            attrs["is_pishkar_project"] = False
+            attrs["employer_confirmation_status"] = PortfolioItem.EmployerConfirmationStatus.NONE
+            return attrs
+
+        # Unified Work Case (kind == 'portfolio')
+        if not image and not video and not description:
+            raise serializers.ValidationError(
+                {"description": "حداقل یک تصویر، ویدیو یا توضیحات برای پرونده کاری وارد کنید."}
+            )
+
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError(
+                {"lat": "مختصات باید شامل هر دو مقدار عرض و طول جغرافیایی باشد."}
+            )
+        if work_location_mode != PortfolioItem.WorkLocationMode.MAP:
+            attrs["lat"] = None
+            attrs["lng"] = None
+
+        if employer_username:
+            employer = (
+                User.objects.filter(
+                    username__iexact=employer_username,
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                .select_related("profile")
+                .first()
+            )
+            if employer is None:
+                raise serializers.ValidationError(
+                    {"employer_username": "کارفرمایی با این نام کاربری یافت نشد."}
+                )
+            if current_user is not None and employer.id == current_user.id:
+                raise serializers.ValidationError(
+                    {"employer_username": "نمی‌توانید خودتان را به‌عنوان کارفرما وارد کنید."}
+                )
+            attrs["employer"] = employer
+            attrs["employer_confirmation_status"] = PortfolioItem.EmployerConfirmationStatus.PENDING
+        else:
+            attrs["employer_confirmation_status"] = PortfolioItem.EmployerConfirmationStatus.NONE
+
+        if not title:
+            if description:
+                attrs["title"] = description[:80].strip()
+            elif skill is not None:
+                attrs["title"] = skill.name
+            else:
+                attrs["title"] = "پرونده کاری"
+        else:
+            attrs["title"] = title
+
         return attrs
 
 
@@ -395,6 +571,55 @@ class WorkerCredentialSerializer(serializers.ModelSerializer):
 
     def get_verification_status_label(self, obj: WorkerCredential) -> str:
         return obj.get_verification_status_display()
+
+
+class IncomingWorkCaseConfirmationSerializer(serializers.ModelSerializer):
+    worker_id = serializers.IntegerField(source="user.id", read_only=True)
+    worker_name = serializers.SerializerMethodField()
+    worker_username = serializers.CharField(source="user.username", read_only=True)
+    worker_avatar = serializers.SerializerMethodField()
+    skill_name = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
+    video = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PortfolioItem
+        fields = (
+            "id",
+            "worker_id",
+            "worker_name",
+            "worker_username",
+            "worker_avatar",
+            "skill_name",
+            "title",
+            "description",
+            "image",
+            "video",
+            "progress_percent",
+            "is_pishkar_project",
+            "employer_confirmation_status",
+            "created_at",
+            "employer_responded_at",
+        )
+
+    def get_worker_name(self, obj: PortfolioItem) -> str:
+        profile = getattr(obj.user, "profile", None)
+        return profile.full_name if profile and profile.full_name else obj.user.username
+
+    def get_worker_avatar(self, obj: PortfolioItem) -> str | None:
+        profile = getattr(obj.user, "profile", None)
+        if not profile or not profile.avatar:
+            return None
+        return _abs_media_url(profile.avatar, self.context.get("request"))
+
+    def get_skill_name(self, obj: PortfolioItem) -> str | None:
+        return obj.skill.name if obj.skill_id and obj.skill else None
+
+    def get_image(self, obj: PortfolioItem) -> str | None:
+        return _abs_media_url(obj.image, self.context.get("request"))
+
+    def get_video(self, obj: PortfolioItem) -> str | None:
+        return _abs_media_url(obj.video, self.context.get("request"))
 
 
 class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
@@ -602,6 +827,55 @@ class IncomingEndorsementSerializer(serializers.ModelSerializer):
         return obj.get_verification_status_display()
 
 
+class IncomingWorkCaseConfirmationSerializer(serializers.ModelSerializer):
+    worker_id = serializers.IntegerField(source="user.id", read_only=True)
+    worker_name = serializers.SerializerMethodField()
+    worker_username = serializers.CharField(source="user.username", read_only=True)
+    worker_avatar = serializers.SerializerMethodField()
+    skill_name = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
+    video = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PortfolioItem
+        fields = (
+            "id",
+            "worker_id",
+            "worker_name",
+            "worker_username",
+            "worker_avatar",
+            "skill_name",
+            "title",
+            "description",
+            "image",
+            "video",
+            "progress_percent",
+            "is_pishkar_project",
+            "employer_confirmation_status",
+            "created_at",
+            "employer_responded_at",
+        )
+
+    def get_worker_name(self, obj: PortfolioItem) -> str:
+        profile = getattr(obj.user, "profile", None)
+        return profile.full_name if profile and profile.full_name else obj.user.username
+
+    def get_worker_avatar(self, obj: PortfolioItem) -> str | None:
+        profile = getattr(obj.user, "profile", None)
+        if not profile or not profile.avatar:
+            return None
+        return _abs_media_url(profile.avatar, self.context.get("request"))
+
+    def get_skill_name(self, obj: PortfolioItem) -> str | None:
+        return obj.skill.name if obj.skill_id and obj.skill else None
+
+    def get_image(self, obj: PortfolioItem) -> str | None:
+        return _abs_media_url(obj.image, self.context.get("request"))
+
+    def get_video(self, obj: PortfolioItem) -> str | None:
+        return _abs_media_url(obj.video, self.context.get("request"))
+
+
 def _build_showcase_shared_data(user: User, request=None) -> dict:
     """Collect shared showcase profile, skills, portfolio, credentials, and stats."""
     from apps.jobs.models import JobInvite
@@ -614,7 +888,9 @@ def _build_showcase_shared_data(user: User, request=None) -> dict:
         worker_profile.latitude is not None and worker_profile.longitude is not None
     )
 
-    portfolio_items = list(PortfolioItem.objects.filter(user=user))
+    portfolio_items = list(
+        PortfolioItem.objects.filter(user=user).select_related("skill", "employer", "employer__profile")
+    )
     credentials = list(
         WorkerCredential.objects.filter(user=user).select_related("skill", "endorser", "endorser__profile")
     )

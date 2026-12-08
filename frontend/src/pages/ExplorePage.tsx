@@ -224,7 +224,11 @@ export function ExplorePage() {
                       className="explore-mosaic-tile"
                       onClick={() => setSelectedPost(item)}
                     >
-                      {item.image && <img src={item.image} alt={item.title} loading="lazy" />}
+                      {item.video ? (
+                        <video src={item.video} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        item.image && <img src={item.image} alt={item.title} loading="lazy" />
+                      )}
                       <div className="explore-mosaic-overlay">
                         <span className="explore-mosaic-title">{item.title}</span>
                         <span className="explore-mosaic-author">{item.author.full_name}</span>
@@ -416,12 +420,16 @@ export function ExplorePage() {
                 <X size={18} />
               </button>
             </div>
-            {selectedPost.image && (
-              <img
-                src={selectedPost.image}
-                alt={selectedPost.title}
-                className="feed-post-modal-img"
-              />
+            {selectedPost.video ? (
+              <video src={selectedPost.video} controls className="feed-post-modal-img" />
+            ) : (
+              selectedPost.image && (
+                <img
+                  src={selectedPost.image}
+                  alt={selectedPost.title}
+                  className="feed-post-modal-img"
+                />
+              )
             )}
             <div className="feed-post-modal-body">
               <h3>{selectedPost.title}</h3>
