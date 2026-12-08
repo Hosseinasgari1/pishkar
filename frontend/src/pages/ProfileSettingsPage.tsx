@@ -847,7 +847,7 @@ export function ProfileSettingsPage() {
                         }
                       >
                         <Plus size={15} />
-                        <span>افزودن مدرک یا سابقه</span>
+                        <span>افزودن مدارک مهارتی</span>
                       </button>
                     </div>
 
@@ -858,34 +858,6 @@ export function ProfileSettingsPage() {
                           <div className="showcase-credentials-empty">
                             <FileCheck2 size={24} />
                             <p>هنوز مدرک یا سابقه کاری برای «{selectedSkill.name}» ثبت نکرده‌اید.</p>
-                            <div className="showcase-empty-actions">
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                onClick={() =>
-                                  openAddCredentialModal('certificate', {
-                                    id: selectedSkill.id,
-                                    name: selectedSkill.name,
-                                  })
-                                }
-                              >
-                                <Award size={14} />
-                                <span>ثبت مدرک / گواهینامه</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                onClick={() =>
-                                  openAddCredentialModal('experience', {
-                                    id: selectedSkill.id,
-                                    name: selectedSkill.name,
-                                  })
-                                }
-                              >
-                                <Briefcase size={14} />
-                                <span>ثبت سابقه کار</span>
-                              </button>
-                            </div>
                           </div>
                         );
                       }
