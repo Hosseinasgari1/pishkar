@@ -197,11 +197,22 @@ class PortfolioItem(models.Model):
 
 
 class WorkerCredential(models.Model):
-    """Work history entry or certificate/credential shown on a worker's showcase profile."""
+    """Work history entry or skill verification credential shown on a worker's profile."""
 
     class Kind(models.TextChoices):
         EXPERIENCE = "experience", "سابقه کار"
         CERTIFICATE = "certificate", "مدرک و گواهینامه"
+
+    class CredentialType(models.TextChoices):
+        UNIVERSITY_DEGREE = "university_degree", "مدرک دانشگاهی (دیپلم به بالا)"
+        BUSINESS_LICENSE = "business_license", "پروانه کسب"
+        TECHNICAL_CERT = "technical_cert", "گواهی فنی حرفه‌ای"
+        PEER_ENDORSEMENT = "peer_endorsement", "تایید توسط دیگران"
+
+    class VerificationStatus(models.TextChoices):
+        PENDING = "pending", "در انتظار تایید"
+        VERIFIED = "verified", "تایید شده"
+        REJECTED = "rejected", "رد شده"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -220,6 +231,26 @@ class WorkerCredential(models.Model):
         choices=Kind.choices,
         default=Kind.EXPERIENCE,
     )
+    credential_type = models.CharField(
+        max_length=24,
+        choices=CredentialType.choices,
+        blank=True,
+        default="",
+    )
+    tracking_code = models.CharField(max_length=120, blank=True, default="")
+    endorser = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="endorsement_requests_received",
+    )
+    verification_status = models.CharField(
+        max_length=16,
+        choices=VerificationStatus.choices,
+        default=VerificationStatus.VERIFIED,
+    )
+    responded_at = models.DateTimeField(null=True, blank=True)
     title = models.CharField(max_length=150)
     organization = models.CharField(max_length=150, blank=True, default="")
     period = models.CharField(max_length=80, blank=True, default="")

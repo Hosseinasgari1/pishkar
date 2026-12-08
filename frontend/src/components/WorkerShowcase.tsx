@@ -224,7 +224,12 @@ export function WorkerShowcase({
     [credentials]
   );
   const certificateList = useMemo(
-    () => credentials.filter((c) => c.kind === 'certificate'),
+    () =>
+      credentials.filter(
+        (c) =>
+          c.kind === 'certificate' &&
+          (!c.verification_status || c.verification_status === 'verified')
+      ),
     [credentials]
   );
 
@@ -475,15 +480,18 @@ export function WorkerShowcase({
                   <div className="credential-card-top">
                     <span className="credential-kind-pill is-cert">
                       <Award size={13} />
-                      <span>مدرک / گواهینامه</span>
+                      <span>{cred.credential_type_label || 'مدرک / گواهینامه'}</span>
                     </span>
 
                     <div className="credential-card-actions">
+                      {cred.verification_status === 'verified' && (
+                        <span className="registered-mode-pill is-verified">احرازشده</span>
+                      )}
                       {cred.period && <span className="credential-period">{cred.period}</span>}
                     </div>
                   </div>
 
-                  <h3 className="credential-title">{cred.title}</h3>
+                  <h3 className="credential-title">{cred.credential_type_label || cred.title}</h3>
                   {cred.skill_name && (
                     <div className="credential-org">
                       <Sparkles size={13} />

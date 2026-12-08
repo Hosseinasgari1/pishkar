@@ -16,8 +16,10 @@ import { chatApi } from '../api/chatApi';
 import { createReconnectingWebSocket } from '../api/chatWs';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
+import { profileApi } from '../api/profileApi';
 import {
   EmployerJobRequest,
+  IncomingEndorsementRequest,
   WorkerInboxResponse,
   WorkerInvite,
   WorkRoomSummary,
@@ -108,20 +110,24 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
   const [rooms, setRooms] = useState<WorkRoomSummary[]>([]);
   const [requests, setRequests] = useState<EmployerJobRequest[]>([]);
   const [inbox, setInbox] = useState<WorkerInboxResponse | null>(null);
+  const [verifications, setVerifications] = useState<IncomingEndorsementRequest[]>([]);
+  const [respondingVerifId, setRespondingVerifId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
-      const [roomsData, reqsData, inboxData] = await Promise.all([
+      const [roomsData, reqsData, inboxData, verifData] = await Promise.all([
         chatApi.listRooms(),
         jobsApi.listRequests(),
         jobsApi.getInvites(),
+        profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
       ]);
       setRooms(roomsData);
       setRequests(reqsData);
       setInbox(inboxData);
+      setVerifications(verifData.results || []);
       setError(null);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'دریافت اطلاعات پیام‌رسان با خطا مواجه شد.'));
@@ -129,6 +135,19 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       setIsLoading(false);
     }
   }, []);
+
+  const handleRespondVerification = async (id: number, decision: 'approve' | 'reject') => {
+    setRespondingVerifId(id);
+    setError(null);
+    try {
+      const updated = await profileApi.respondVerification(id, decision);
+      setVerifications((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'ثبت پاسخ درخواست تایید مهارت ناموفق بود.'));
+    } finally {
+      setRespondingVerifId(null);
+    }
+  };
 
   useEffect(() => {
     void loadAll();
@@ -259,9 +278,13 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
     });
   }, [allWorkerInvites, receivedFilter, normalizedQuery]);
 
+  const pendingVerificationsCount = useMemo(
+    () => verifications.filter((v) => v.verification_status === 'pending').length,
+    [verifications]
+  );
   const unreadChatsTotal = useMemo(
-    () => rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0),
-    [rooms]
+    () => rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0) + pendingVerificationsCount,
+    [rooms, pendingVerificationsCount]
   );
   const requestsAttentionCount = useMemo(
     () => requests.filter((r) => r.status === 'searching' && r.accepted_count > 0).length,
@@ -519,7 +542,7 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
           <p>در حال بارگذاری پیام‌رسان...</p>
         </div>
       ) : activeTab === 'chats' ? (
-        filteredRooms.length === 0 ? (
+        filteredRooms.length === 0 && verifications.length === 0 ? (
           <div className="panel-card" style={{ textAlign: 'center', padding: '2.5rem 1.2rem' }}>
             <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
               <MessageSquare size={24} />
@@ -542,6 +565,75 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
           </div>
         ) : (
           <div className="form-stack">
+            {verifications.length > 0 && (
+              <section className="verification-inbox-section">
+                <div className="verification-inbox-heading">
+                  <BadgeCheck size={17} />
+                  <span>درخواست‌های تایید مهارت همکاران</span>
+                  {pendingVerificationsCount > 0 && (
+                    <span className="pill pill-info">
+                      {pendingVerificationsCount.toLocaleString('fa-IR')} در انتظار تایید
+                    </span>
+                  )}
+                </div>
+                <div className="list-stack">
+                  {verifications.map((verif) => (
+                    <div key={verif.id} className="verification-inbox-card">
+                      <div className="verification-inbox-top">
+                        <div className="room-avatar-box">
+                          {verif.requester_avatar ? (
+                            <img src={verif.requester_avatar} alt={verif.requester_name} />
+                          ) : (
+                            <UserIcon size={20} />
+                          )}
+                        </div>
+                        <div className="verification-inbox-info">
+                          <div className="verification-inbox-title">
+                            <strong>{verif.requester_name}</strong>
+                            <span className="verification-inbox-handle">@{verif.requester_username}</span>
+                          </div>
+                          <p className="verification-inbox-desc">
+                            درخواست احراز و تایید مهارت <strong>«{verif.skill_name}»</strong> را برای شما ارسال کرده است.
+                          </p>
+                          <span className="room-list-time">{formatMessageTime(verif.created_at)}</span>
+                        </div>
+                      </div>
+
+                      {verif.verification_status === 'pending' ? (
+                        <div className="verification-inbox-actions">
+                          <button
+                            type="button"
+                            className="btn-primary btn-sm"
+                            disabled={respondingVerifId === verif.id}
+                            onClick={() => void handleRespondVerification(verif.id, 'approve')}
+                          >
+                            {respondingVerifId === verif.id ? 'در حال ثبت...' : 'تایید مهارت'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={respondingVerifId === verif.id}
+                            onClick={() => void handleRespondVerification(verif.id, 'reject')}
+                          >
+                            رد درخواست
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="verification-inbox-actions">
+                          <span
+                            className={`pill ${
+                              verif.verification_status === 'verified' ? 'pill-success' : 'pill-danger'
+                            }`}
+                          >
+                            {verif.verification_status === 'verified' ? 'تایید شد' : 'رد شد'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             {workshopGroups.map((group) => {
               const totalUnread = group.rooms.reduce((sum, r) => sum + r.unread_count, 0);
               return (

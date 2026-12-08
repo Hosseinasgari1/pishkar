@@ -3,6 +3,7 @@ import json
 from django.db import transaction
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -27,6 +28,7 @@ from apps.profiles.models import (
     WorkerSkillSetting,
 )
 from apps.profiles.serializers import (
+    IncomingEndorsementSerializer,
     MePatchSerializer,
     PortfolioItemCreateSerializer,
     PortfolioItemSerializer,
@@ -403,7 +405,9 @@ class CredentialListCreateView(APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get(self, request):
-        items = WorkerCredential.objects.filter(user=request.user).select_related("skill")
+        items = WorkerCredential.objects.filter(user=request.user).select_related(
+            "skill", "endorser", "endorser__profile"
+        )
         return Response(
             WorkerCredentialSerializer(items, many=True, context={"request": request}).data,
             status=status.HTTP_200_OK,
@@ -415,7 +419,10 @@ class CredentialListCreateView(APIView):
                 {"detail": "ابتدا شماره موبایل خود را تایید کنید."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        serializer = WorkerCredentialCreateSerializer(data=request.data)
+        serializer = WorkerCredentialCreateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
         serializer.is_valid(raise_exception=True)
         item = serializer.save(user=request.user)
         return Response(
@@ -433,6 +440,77 @@ class CredentialDeleteView(APIView):
             item.document_image.delete(save=False)
         item.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class IncomingCredentialVerificationListView(APIView):
+    """List peer endorsement requests sent to the current worker."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = (
+            WorkerCredential.objects.filter(
+                endorser=request.user,
+                credential_type=WorkerCredential.CredentialType.PEER_ENDORSEMENT,
+            )
+            .select_related("user", "user__profile", "skill")
+            .order_by("-created_at", "-id")
+        )
+        items = list(qs)
+        pending_count = sum(
+            1 for item in items if item.verification_status == WorkerCredential.VerificationStatus.PENDING
+        )
+        return Response(
+            {
+                "pending_count": pending_count,
+                "results": IncomingEndorsementSerializer(
+                    items, many=True, context={"request": request}
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RespondCredentialVerificationView(APIView):
+    """Approve or reject a peer skill endorsement request."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        decision = (request.data.get("decision") or "").strip().lower()
+        if decision not in {"approve", "reject"}:
+            return Response(
+                {"detail": "مقدار decision باید approve یا reject باشد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            item = get_object_or_404(
+                WorkerCredential.objects.select_for_update().select_related(
+                    "user", "user__profile", "skill"
+                ),
+                pk=pk,
+                endorser=request.user,
+                credential_type=WorkerCredential.CredentialType.PEER_ENDORSEMENT,
+            )
+            if item.verification_status != WorkerCredential.VerificationStatus.PENDING:
+                return Response(
+                    {"detail": "به این درخواست تایید قبلاً پاسخ داده شده است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            item.verification_status = (
+                WorkerCredential.VerificationStatus.VERIFIED
+                if decision == "approve"
+                else WorkerCredential.VerificationStatus.REJECTED
+            )
+            item.responded_at = timezone.now()
+            item.save(update_fields=["verification_status", "responded_at"])
+
+        return Response(
+            IncomingEndorsementSerializer(item, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class WorkerPublicProfileView(APIView):

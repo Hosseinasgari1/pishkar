@@ -6063,6 +6063,167 @@ select {
   font-weight: 500;
 }
 
+.cred-methods-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cred-method-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.78rem 0.85rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.cred-method-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.cred-method-head strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.cred-method-head small {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.cred-method-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cred-method-icon.is-peer {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.cred-method-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.cred-method-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cred-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.cred-status-pill.is-verified {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.cred-status-pill.is-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.cred-status-pill.is-rejected {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.registered-mode-pill.is-verified {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #bbf7d0;
+}
+
+.verification-inbox-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.8rem;
+  border-radius: 16px;
+  border: 1.5px solid #c7d2fe;
+  background: #eef2ff;
+}
+
+.verification-inbox-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #312e81;
+}
+
+.verification-inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 13px;
+  background: #fff;
+  border: 1px solid #e0e7ff;
+}
+
+.verification-inbox-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.verification-inbox-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.verification-inbox-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.verification-inbox-handle {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  direction: ltr;
+}
+
+.verification-inbox-desc {
+  margin: 0.25rem 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.verification-inbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
 .registered-skill-item {
   display: flex;
   align-items: center;

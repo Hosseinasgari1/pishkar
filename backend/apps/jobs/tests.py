@@ -749,6 +749,39 @@ class JobsPhase2Tests(APITestCase):
         apply_res = bystander_client.post(reverse("job-apply", args=[req_id]))
         self.assertEqual(apply_res.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_verified_skill_credential_ranks_worker_higher_in_matching(self):
+        from apps.profiles.models import WorkerCredential
+
+        # Make workers[-1] (normally last by id tie-breaker) hold a verified credential in programming,
+        # while workers[0] has only a PENDING endorsement (must NOT boost priority yet).
+        WorkerCredential.objects.create(
+            user=self.workers[-1],
+            skill=self.programming,
+            kind=WorkerCredential.Kind.CERTIFICATE,
+            credential_type=WorkerCredential.CredentialType.UNIVERSITY_DEGREE,
+            tracking_code="UNI-554433",
+            title="مدرک دانشگاهی",
+            verification_status=WorkerCredential.VerificationStatus.VERIFIED,
+        )
+        WorkerCredential.objects.create(
+            user=self.workers[0],
+            skill=self.programming,
+            kind=WorkerCredential.Kind.CERTIFICATE,
+            credential_type=WorkerCredential.CredentialType.PEER_ENDORSEMENT,
+            title="تایید در انتظار",
+            verification_status=WorkerCredential.VerificationStatus.PENDING,
+        )
+
+        emp_client = self._auth_client(self.employer)
+        req_data = self._create_draft_request(emp_client)
+        with self.settings(JOB_INVITE_BATCH_SIZE=1):
+            start_res = emp_client.post(reverse("job-request-search", args=[req_data["id"]]))
+            self.assertEqual(start_res.status_code, status.HTTP_200_OK)
+
+        invites = list(JobInvite.objects.filter(request_id=req_data["id"]))
+        self.assertEqual(len(invites), 1)
+        self.assertEqual(invites[0].worker_id, self.workers[-1].id)
+
 
 class ConcurrentInviteAcceptTests(TransactionTestCase):
     fixtures = ["skill_categories.json", "job_categories.json"]

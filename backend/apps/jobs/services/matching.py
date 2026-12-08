@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.jobs.models import JobInvite, JobRequest
+from apps.profiles.models import WorkerCredential
 
 User = get_user_model()
 _SQLITE_WRITE_LOCK = threading.RLock()
@@ -150,9 +151,19 @@ def fill_invites(job_request: JobRequest) -> list[JobInvite]:
     if not candidates:
         return []
 
+    verified_cred_worker_ids = set(
+        WorkerCredential.objects.filter(
+            user_id__in=[w.id for w in candidates],
+            skill_id=job_request.category_id,
+            kind=WorkerCredential.Kind.CERTIFICATE,
+            verification_status=WorkerCredential.VerificationStatus.VERIFIED,
+        ).values_list("user_id", flat=True)
+    )
+
     epoch = datetime(1970, 1, 1, tzinfo=dt_timezone.utc)
     candidates.sort(
         key=lambda w: (
+            0 if w.id in verified_cred_worker_ids else 1,
             -score(w, job_request),
             w.recent_invites_count,
             0 if w.last_login is not None else 1,

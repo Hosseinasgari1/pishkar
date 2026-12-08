@@ -3,6 +3,8 @@ import {
   ExploreTab,
   GeoLocation,
   HomeFeedResponse,
+  IncomingEndorsementListResponse,
+  IncomingEndorsementRequest,
   PortfolioItem,
   PortfolioItemCreateInput,
   ProfilePayload,
@@ -117,8 +119,11 @@ export const profileApi = {
     if (input.document_image instanceof File) {
       const formData = new FormData();
       if (input.skill_id != null) formData.append('skill_id', String(input.skill_id));
-      formData.append('kind', input.kind);
-      formData.append('title', input.title);
+      if (input.kind) formData.append('kind', input.kind);
+      if (input.credential_type) formData.append('credential_type', input.credential_type);
+      if (input.tracking_code) formData.append('tracking_code', input.tracking_code);
+      if (input.endorser_username) formData.append('endorser_username', input.endorser_username);
+      if (input.title) formData.append('title', input.title);
       if (input.organization) formData.append('organization', input.organization);
       if (input.period) formData.append('period', input.period);
       if (input.description) formData.append('description', input.description);
@@ -129,8 +134,13 @@ export const profileApi = {
 
     const { data } = await apiClient.post<WorkerCredential>('/me/credentials/', {
       ...(input.skill_id != null ? { skill_id: input.skill_id } : {}),
-      kind: input.kind,
-      title: input.title,
+      ...(input.kind ? { kind: input.kind } : {}),
+      ...(input.credential_type ? { credential_type: input.credential_type } : {}),
+      ...(input.tracking_code !== undefined ? { tracking_code: input.tracking_code } : {}),
+      ...(input.endorser_username !== undefined
+        ? { endorser_username: input.endorser_username }
+        : {}),
+      ...(input.title ? { title: input.title } : {}),
       organization: input.organization || '',
       period: input.period || '',
       description: input.description || '',
@@ -140,6 +150,24 @@ export const profileApi = {
 
   async deleteCredential(id: number): Promise<void> {
     await apiClient.delete(`/me/credentials/${id}/`);
+  },
+
+  async getIncomingVerifications(): Promise<IncomingEndorsementListResponse> {
+    const { data } = await apiClient.get<IncomingEndorsementListResponse>(
+      '/me/credential-verifications/'
+    );
+    return data;
+  },
+
+  async respondVerification(
+    id: number,
+    decision: 'approve' | 'reject'
+  ): Promise<IncomingEndorsementRequest> {
+    const { data } = await apiClient.post<IncomingEndorsementRequest>(
+      `/me/credential-verifications/${id}/respond/`,
+      { decision }
+    );
+    return data;
   },
 
   async getPublicWorkerProfile(workerId: number): Promise<PublicWorkerProfile> {

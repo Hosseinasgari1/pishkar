@@ -17,6 +17,7 @@ from apps.profiles.models import (
     Profile,
     SkillCategory,
     UserFollow,
+    WorkerCredential,
     WorkerProfile,
 )
 
@@ -651,3 +652,125 @@ class MeAndProfileTests(APITestCase):
         self.assertEqual(del_res.data["worker_profile"]["skill_ids"], [gardening.id])
         self.assertEqual(del_res.data["worker_profile"]["work_modes"], ["onsite"])
         self.assertIsNone(del_res.data["worker_profile"]["location"])
+
+    def test_four_credential_types_and_peer_endorsement_workflow(self):
+        web_dev = SkillCategory.objects.get(pk=19)
+        other_skill = SkillCategory.objects.get(pk=13)
+        credentials_url = reverse("me-credentials")
+        verifications_url = reverse("me-credential-verifications")
+
+        endorser = User.objects.create_user(
+            username="pro_endorser",
+            phone="09127771122",
+            password="StrongPassword!123",
+            is_active=True,
+            is_phone_verified=True,
+        )
+        Profile.objects.update_or_create(
+            user=endorser,
+            defaults={"full_name": "مهندس تاییدکننده", "is_completed": True},
+        )
+        endorser_wp, _ = WorkerProfile.objects.update_or_create(
+            user=endorser,
+            defaults={"work_modes": ["remote"]},
+        )
+
+        # Setup requester (self.user)
+        self._authenticate(self.user)
+        self.client.post(
+            reverse("me-worker-skills"),
+            {"skill_id": web_dev.id, "work_modes": ["remote"]},
+            format="json",
+        )
+
+        # Tracking code missing fails for registry-based methods (options 1..3)
+        bad_uni = self.client.post(
+            credentials_url,
+            {"skill_id": web_dev.id, "credential_type": "university_degree", "tracking_code": ""},
+            format="json",
+        )
+        self.assertEqual(bad_uni.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Option 3 (technical_cert) with tracking_code succeeds without title or image
+        tech_res = self.client.post(
+            credentials_url,
+            {
+                "skill_id": web_dev.id,
+                "credential_type": "technical_cert",
+                "tracking_code": "TVTO-998877",
+            },
+            format="json",
+        )
+        self.assertEqual(tech_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(tech_res.data["verification_status"], "verified")
+        self.assertEqual(tech_res.data["tracking_code"], "TVTO-998877")
+
+        # Option 4 (peer_endorsement) must fail if target user lacks skill OR verified credential
+        no_skill_req = self.client.post(
+            credentials_url,
+            {
+                "skill_id": web_dev.id,
+                "credential_type": "peer_endorsement",
+                "endorser_username": "pro_endorser",
+            },
+            format="json",
+        )
+        self.assertEqual(no_skill_req.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Endorser has skill in other_skill only -> still ineligible for web_dev
+        endorser_wp.skills.add(other_skill)
+        endorser_wp.skills.add(web_dev)
+        # Has web_dev skill, but NO verified credential yet -> still ineligible
+        no_cred_req = self.client.post(
+            credentials_url,
+            {
+                "skill_id": web_dev.id,
+                "credential_type": "peer_endorsement",
+                "endorser_username": "pro_endorser",
+            },
+            format="json",
+        )
+        self.assertEqual(no_cred_req.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Give endorser a verified credential in web_dev -> now eligible!
+        WorkerCredential.objects.create(
+            user=endorser,
+            skill=web_dev,
+            kind=WorkerCredential.Kind.CERTIFICATE,
+            credential_type=WorkerCredential.CredentialType.BUSINESS_LICENSE,
+            tracking_code="BIZ-12345",
+            title="پروانه کسب",
+            verification_status=WorkerCredential.VerificationStatus.VERIFIED,
+        )
+
+        peer_req = self.client.post(
+            credentials_url,
+            {
+                "skill_id": web_dev.id,
+                "credential_type": "peer_endorsement",
+                "endorser_username": "@pro_endorser",
+            },
+            format="json",
+        )
+        self.assertEqual(peer_req.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(peer_req.data["verification_status"], "pending")
+        cred_id = peer_req.data["id"]
+
+        # Endorser sees pending verification message and approves it
+        self._authenticate(endorser)
+        inbox = self.client.get(verifications_url)
+        self.assertEqual(inbox.status_code, status.HTTP_200_OK)
+        self.assertEqual(inbox.data["pending_count"], 1)
+        self.assertEqual(inbox.data["results"][0]["id"], cred_id)
+        self.assertEqual(inbox.data["results"][0]["skill_id"], web_dev.id)
+
+        approve_res = self.client.post(
+            reverse("me-credential-verification-respond", args=[cred_id]),
+            {"decision": "approve"},
+            format="json",
+        )
+        self.assertEqual(approve_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(approve_res.data["verification_status"], "verified")
+
+        cred_obj = WorkerCredential.objects.get(pk=cred_id)
+        self.assertEqual(cred_obj.verification_status, WorkerCredential.VerificationStatus.VERIFIED)

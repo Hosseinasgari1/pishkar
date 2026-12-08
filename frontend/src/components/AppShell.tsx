@@ -13,6 +13,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { chatApi } from '../api/chatApi';
 import { createReconnectingWebSocket } from '../api/chatWs';
 import { jobsApi } from '../api/jobsApi';
+import { profileApi } from '../api/profileApi';
 import { useAuth } from '../auth/AuthContext';
 import { usePwaInstall } from '../auth/usePwaInstall';
 
@@ -42,16 +43,18 @@ export function AppShell({
   const [workerPendingCount, setWorkerPendingCount] = useState(0);
   const [employerActionCount, setEmployerActionCount] = useState(0);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [verificationPendingCount, setVerificationPendingCount] = useState(0);
 
   useEffect(() => {
     let active = true;
 
     async function refreshBadges() {
       try {
-        const [inbox, list, unread] = await Promise.all([
+        const [inbox, list, unread, verifications] = await Promise.all([
           jobsApi.getInvites(),
           jobsApi.listRequests(),
           chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
+          profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
         ]);
         if (!active) return;
         setWorkerPendingCount(inbox.pending_count);
@@ -59,6 +62,7 @@ export function AppShell({
           list.filter((item) => item.status === 'searching' && item.accepted_count > 0).length
         );
         setUnreadChatCount(unread.unread_count);
+        setVerificationPendingCount(verifications.pending_count);
       } catch {
         // Silent fallback on transient network issues
       }
@@ -104,7 +108,8 @@ export function AppShell({
     pathname === '/jobs/inbox' ||
     pathname.startsWith('/jobs/explore/');
 
-  const messengerBadgeCount = unreadChatCount + employerActionCount + workerPendingCount;
+  const messengerBadgeCount =
+    unreadChatCount + employerActionCount + workerPendingCount + verificationPendingCount;
 
   return (
     <div className="pwa-layout">

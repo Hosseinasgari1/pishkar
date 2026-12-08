@@ -5,13 +5,13 @@ import {
   Briefcase,
   Building2,
   Calendar,
-  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
   Eye,
   FileCheck2,
+  GraduationCap,
   LogOut,
   MapPin,
   Pencil,
@@ -21,6 +21,7 @@ import {
   Sparkles,
   Trash2,
   User as UserIcon,
+  UserCheck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { profileApi } from '../api/profileApi';
 import {
+  CredentialMethodType,
   GeoLocation,
   ProfilePayload,
   SkillCategoryChild,
@@ -109,17 +111,20 @@ export function ProfileSettingsPage() {
   const [locationValue, setLocationValue] = useState<GeoLocation | null>(null);
   const [deletingSkillId, setDeletingSkillId] = useState<number | null>(null);
 
-  // Credential (Certificates / Documents) modal state inside "تنظیمات مهارت‌ها"
+  // Credential (4 verification methods) modal state inside "تنظیمات مهارت‌ها"
   const [addCredOpen, setAddCredOpen] = useState(false);
   const [credSkillTarget, setCredSkillTarget] = useState<{ id: number; name: string } | null>(null);
-  const [newCredTitle, setNewCredTitle] = useState('');
-  const [newCredOrg, setNewCredOrg] = useState('');
-  const [newCredPeriod, setNewCredPeriod] = useState('');
-  const [newCredDesc, setNewCredDesc] = useState('');
-  const [newCredFile, setNewCredFile] = useState<File | null>(null);
-  const [newCredPreview, setNewCredPreview] = useState<string | null>(null);
-  const [creatingCred, setCreatingCred] = useState(false);
+  const [trackingCodes, setTrackingCodes] = useState<
+    Record<'university_degree' | 'business_license' | 'technical_cert', string>
+  >({
+    university_degree: '',
+    business_license: '',
+    technical_cert: '',
+  });
+  const [endorserUsername, setEndorserUsername] = useState('');
+  const [submittingMethod, setSubmittingMethod] = useState<CredentialMethodType | null>(null);
   const [credError, setCredError] = useState<string | null>(null);
+  const [credSuccess, setCredSuccess] = useState<string | null>(null);
   const [deletingCredId, setDeletingCredId] = useState<number | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; image: string } | null>(null);
 
@@ -355,42 +360,79 @@ export function ProfileSettingsPage() {
       : null
   ) => {
     setCredSkillTarget(targetSkill);
-    setNewCredTitle('');
-    setNewCredOrg('');
-    setNewCredPeriod('');
-    setNewCredDesc('');
-    setNewCredFile(null);
-    setNewCredPreview(null);
+    setTrackingCodes({
+      university_degree: '',
+      business_license: '',
+      technical_cert: '',
+    });
+    setEndorserUsername('');
     setCredError(null);
+    setCredSuccess(null);
     setAddCredOpen(true);
   };
 
-  const onCreateCredential = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmitCredentialMethod = async (method: CredentialMethodType) => {
     setCredError(null);
-    if (!newCredTitle.trim()) {
-      setCredError('عنوان مدرک یا گواهینامه را وارد کنید.');
+    setCredSuccess(null);
+    if (!credSkillTarget) {
+      setCredError('ابتدا مهارت موردنظر را انتخاب کنید.');
       return;
     }
-    setCreatingCred(true);
+
+    if (method === 'peer_endorsement') {
+      const cleanedUsername = endorserUsername.trim().replace(/^@+/, '');
+      if (!cleanedUsername) {
+        setCredError('نام کاربری نیروی کار تاییدکننده را وارد کنید.');
+        return;
+      }
+      setSubmittingMethod(method);
+      try {
+        const created = await profileApi.createCredential({
+          skill_id: credSkillTarget.id,
+          kind: 'certificate',
+          credential_type: 'peer_endorsement',
+          endorser_username: cleanedUsername,
+        });
+        setProfile((prev) =>
+          prev ? { ...prev, credentials: [created, ...(prev.credentials || [])] } : prev
+        );
+        setEndorserUsername('');
+        setCredSuccess(
+          `درخواست تایید مهارت «${credSkillTarget.name}» برای کاربر ${created.endorser_name || cleanedUsername} ارسال شد.`
+        );
+      } catch (err) {
+        setCredError(extractApiErrorMessage(err, 'ارسال درخواست تایید مهارت ناموفق بود.'));
+      } finally {
+        setSubmittingMethod(null);
+      }
+      return;
+    }
+
+    const code = (trackingCodes[method] || '').trim();
+    if (!code) {
+      setCredError('کد پیگیری مدرک را وارد کنید.');
+      return;
+    }
+
+    setSubmittingMethod(method);
     try {
       const created = await profileApi.createCredential({
-        skill_id: credSkillTarget?.id ?? null,
+        skill_id: credSkillTarget.id,
         kind: 'certificate',
-        title: newCredTitle.trim(),
-        organization: newCredOrg.trim(),
-        period: newCredPeriod.trim(),
-        description: newCredDesc.trim(),
-        document_image: newCredFile,
+        credential_type: method,
+        tracking_code: code,
       });
       setProfile((prev) =>
         prev ? { ...prev, credentials: [created, ...(prev.credentials || [])] } : prev
       );
-      setAddCredOpen(false);
+      setTrackingCodes((prev) => ({ ...prev, [method]: '' }));
+      setCredSuccess(
+        `مدرک «${created.credential_type_label || created.title}» با کد پیگیری ${code} برای مهارت «${credSkillTarget.name}» ثبت شد.`
+      );
     } catch (err) {
-      setCredError(extractApiErrorMessage(err, 'خطا در ثبت مدرک مهارتی.'));
+      setCredError(extractApiErrorMessage(err, 'ثبت کد پیگیری مدرک ناموفق بود.'));
     } finally {
-      setCreatingCred(false);
+      setSubmittingMethod(null);
     }
   };
 
@@ -698,7 +740,15 @@ export function ProfileSettingsPage() {
                             <div className="registered-skill-creds">
                               {skillCerts.map((cred) => (
                                 <div key={cred.id} className="registered-skill-cred-chip">
-                                  <span>مدرک: {cred.title}</span>
+                                  <span>
+                                    {cred.credential_type_label || cred.title}
+                                    {cred.tracking_code ? ` (${cred.tracking_code})` : ''}
+                                    {cred.verification_status === 'pending'
+                                      ? ' • در انتظار تایید'
+                                      : cred.verification_status === 'rejected'
+                                        ? ' • رد شده'
+                                        : ''}
+                                  </span>
                                   <button
                                     type="button"
                                     className="credential-delete-btn"
@@ -860,54 +910,76 @@ export function ProfileSettingsPage() {
                       }
                       return (
                         <div className="credentials-grid">
-                          {skillCerts.map((cred) => (
-                            <article key={cred.id} className="credential-card is-cert">
-                              <div className="credential-card-top">
-                                <span className="credential-kind-pill is-cert">
-                                  <Award size={13} />
-                                  <span>مدرک / گواهینامه</span>
-                                </span>
-                                <div className="credential-card-actions">
-                                  {cred.period && <span className="credential-period">{cred.period}</span>}
+                          {skillCerts.map((cred) => {
+                            const statusCls =
+                              cred.verification_status === 'pending'
+                                ? 'is-pending'
+                                : cred.verification_status === 'rejected'
+                                  ? 'is-rejected'
+                                  : 'is-verified';
+                            const statusText =
+                              cred.verification_status === 'pending'
+                                ? 'در انتظار تایید'
+                                : cred.verification_status === 'rejected'
+                                  ? 'رد شده'
+                                  : 'تایید شده';
+                            return (
+                              <article key={cred.id} className="credential-card is-cert">
+                                <div className="credential-card-top">
+                                  <span className="credential-kind-pill is-cert">
+                                    <Award size={13} />
+                                    <span>{cred.credential_type_label || 'مدرک مهارتی'}</span>
+                                  </span>
+                                  <div className="credential-card-actions">
+                                    <span className={`cred-status-pill ${statusCls}`}>
+                                      {statusText}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="credential-delete-btn"
+                                      onClick={() => void onDeleteCredential(cred.id)}
+                                      disabled={deletingCredId === cred.id}
+                                      aria-label={`حذف ${cred.title}`}
+                                      title="حذف"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <h3 className="credential-title">
+                                  {cred.credential_type_label || cred.title}
+                                </h3>
+                                {cred.tracking_code && (
+                                  <div className="credential-org">
+                                    <FileCheck2 size={13} />
+                                    <span>کد پیگیری: {cred.tracking_code}</span>
+                                  </div>
+                                )}
+                                {cred.endorser_name && (
+                                  <div className="credential-org">
+                                    <UserCheck size={13} />
+                                    <span>تاییدکننده: {cred.endorser_name}</span>
+                                  </div>
+                                )}
+                                {cred.document_image && (
                                   <button
                                     type="button"
-                                    className="credential-delete-btn"
-                                    onClick={() => void onDeleteCredential(cred.id)}
-                                    disabled={deletingCredId === cred.id}
-                                    aria-label={`حذف ${cred.title}`}
-                                    title="حذف"
+                                    className="credential-doc-thumb-btn"
+                                    onClick={() =>
+                                      setPreviewDoc({
+                                        title: cred.title,
+                                        image: cred.document_image!,
+                                      })
+                                    }
                                   >
-                                    <Trash2 size={14} />
+                                    <img src={cred.document_image} alt={cred.title} loading="lazy" />
+                                    <span>مشاهده تصویر مدرک</span>
                                   </button>
-                                </div>
-                              </div>
-
-                              <h3 className="credential-title">{cred.title}</h3>
-                              {cred.organization && (
-                                <div className="credential-org">
-                                  <Building2 size={13} />
-                                  <span>{cred.organization}</span>
-                                </div>
-                              )}
-                              {cred.description && <p className="credential-desc">{cred.description}</p>}
-
-                              {cred.document_image && (
-                                <button
-                                  type="button"
-                                  className="credential-doc-thumb-btn"
-                                  onClick={() =>
-                                    setPreviewDoc({
-                                      title: cred.title,
-                                      image: cred.document_image!,
-                                    })
-                                  }
-                                >
-                                  <img src={cred.document_image} alt={cred.title} loading="lazy" />
-                                  <span>مشاهده تصویر مدرک</span>
-                                </button>
-                              )}
-                            </article>
-                          ))}
+                                )}
+                              </article>
+                            );
+                          })}
                         </div>
                       );
                     })()}
@@ -1130,11 +1202,11 @@ export function ProfileSettingsPage() {
           >
             <div className="sheet-modal-header">
               <div>
-                <h2 className="sheet-modal-title">افزودن مدرک یا گواهینامه</h2>
+                <h2 className="sheet-modal-title">ثبت مدارک مهارتی (اختیاری)</h2>
                 <p className="sheet-modal-subtitle">
                   {credSkillTarget
-                    ? `مدرک معتبر برای مهارت «${credSkillTarget.name}»`
-                    : 'مدرک یا گواهینامه مهارتی برای بررسی کارفرما'}
+                    ? `مهارت «${credSkillTarget.name}» — افراد دارای مدرک در سیستم کاریابی اولویت بالاتری دارند.`
+                    : 'افراد دارای مدرک تاییدشده در سیستم کاریابی اولویت بالاتری دارند.'}
                 </p>
               </div>
               <button
@@ -1147,91 +1219,144 @@ export function ProfileSettingsPage() {
               </button>
             </div>
 
-            <form className="form-stack" onSubmit={(e) => void onCreateCredential(e)} noValidate>
+            <div className="form-stack">
               {credError && <div className="alert-error">{credError}</div>}
+              {credSuccess && <div className="alert-success">{credSuccess}</div>}
 
-              <div className="field">
-                <label className="field-label" htmlFor="cred-title">
-                  عنوان مدرک یا دوره *
-                </label>
-                <input
-                  id="cred-title"
-                  className="input"
-                  placeholder="مثلاً: گواهینامه فنی و حرفه‌ای برق درجه ۱"
-                  value={newCredTitle}
-                  onChange={(e) => setNewCredTitle(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="cred-org">
-                  مرجع صادرکننده (اختیاری)
-                </label>
-                <input
-                  id="cred-org"
-                  className="input"
-                  value={newCredOrg}
-                  onChange={(e) => setNewCredOrg(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="cred-period">
-                  سال یا تاریخ صدور (اختیاری)
-                </label>
-                <input
-                  id="cred-period"
-                  className="input"
-                  placeholder="مثلاً: ۱۴۰۲"
-                  value={newCredPeriod}
-                  onChange={(e) => setNewCredPeriod(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="cred-desc">
-                  توضیحات تکمیلی (اختیاری)
-                </label>
-                <textarea
-                  id="cred-desc"
-                  className="input textarea"
-                  rows={3}
-                  value={newCredDesc}
-                  onChange={(e) => setNewCredDesc(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="cred-image">
-                  تصویر مدرک یا گواهی (اختیاری)
-                </label>
-                <label htmlFor="cred-image" className="item-upload-dropzone">
-                  {newCredPreview ? (
-                    <img src={newCredPreview} alt="پیش‌نمایش مدرک" className="item-upload-preview" />
-                  ) : (
-                    <div className="item-upload-empty">
-                      <Camera size={24} />
-                      <span>انتخاب تصویر مدرک یا گواهی</span>
+              <div className="cred-methods-grid">
+                {/* 1. مدرک دانشگاهی (دیپلم به بالا) */}
+                <div className="cred-method-card">
+                  <div className="cred-method-head">
+                    <span className="cred-method-icon">
+                      <GraduationCap size={17} />
+                    </span>
+                    <div>
+                      <strong>۱. مدرک دانشگاهی (دیپلم به بالا)</strong>
+                      <small>کد پیگیری استعلام مدرک تحصیلی را وارد کنید</small>
                     </div>
-                  )}
-                </label>
-                <input
-                  id="cred-image"
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    setNewCredFile(file);
-                    setNewCredPreview(file ? URL.createObjectURL(file) : null);
-                  }}
-                />
-              </div>
+                  </div>
+                  <div className="cred-method-row">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      className="input"
+                      placeholder="کد پیگیری مدرک..."
+                      value={trackingCodes.university_degree}
+                      onChange={(e) =>
+                        setTrackingCodes((prev) => ({ ...prev, university_degree: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      disabled={submittingMethod === 'university_degree'}
+                      onClick={() => void handleSubmitCredentialMethod('university_degree')}
+                    >
+                      {submittingMethod === 'university_degree' ? 'در حال ثبت...' : 'ثبت'}
+                    </button>
+                  </div>
+                </div>
 
-              <button type="submit" className="btn-primary btn-full" disabled={creatingCred}>
-                {creatingCred ? 'در حال ثبت...' : 'ذخیره مدرک مهارتی'}
-              </button>
-            </form>
+                {/* 2. پروانه کسب */}
+                <div className="cred-method-card">
+                  <div className="cred-method-head">
+                    <span className="cred-method-icon">
+                      <Building2 size={17} />
+                    </span>
+                    <div>
+                      <strong>۲. پروانه کسب</strong>
+                      <small>کد پیگیری پروانه کسب را وارد کنید</small>
+                    </div>
+                  </div>
+                  <div className="cred-method-row">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      className="input"
+                      placeholder="کد پیگیری پروانه کسب..."
+                      value={trackingCodes.business_license}
+                      onChange={(e) =>
+                        setTrackingCodes((prev) => ({ ...prev, business_license: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      disabled={submittingMethod === 'business_license'}
+                      onClick={() => void handleSubmitCredentialMethod('business_license')}
+                    >
+                      {submittingMethod === 'business_license' ? 'در حال ثبت...' : 'ثبت'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. گواهی فنی حرفه‌ای */}
+                <div className="cred-method-card">
+                  <div className="cred-method-head">
+                    <span className="cred-method-icon">
+                      <BadgeCheck size={17} />
+                    </span>
+                    <div>
+                      <strong>۳. گواهی فنی حرفه‌ای</strong>
+                      <small>کد پیگیری گواهینامه فنی و حرفه‌ای را وارد کنید</small>
+                    </div>
+                  </div>
+                  <div className="cred-method-row">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      className="input"
+                      placeholder="کد پیگیری فنی حرفه‌ای..."
+                      value={trackingCodes.technical_cert}
+                      onChange={(e) =>
+                        setTrackingCodes((prev) => ({ ...prev, technical_cert: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      disabled={submittingMethod === 'technical_cert'}
+                      onClick={() => void handleSubmitCredentialMethod('technical_cert')}
+                    >
+                      {submittingMethod === 'technical_cert' ? 'در حال ثبت...' : 'ثبت'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4. تایید توسط دیگران */}
+                <div className="cred-method-card">
+                  <div className="cred-method-head">
+                    <span className="cred-method-icon is-peer">
+                      <UserCheck size={17} />
+                    </span>
+                    <div>
+                      <strong>۴. تایید توسط دیگران</strong>
+                      <small>
+                        نام کاربری متخصصی را وارد کنید که همین مهارت را به‌همراه مدرک تاییدشده ثبت کرده است
+                      </small>
+                    </div>
+                  </div>
+                  <div className="cred-method-row">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      className="input"
+                      placeholder="نام کاربری نیروی کار تاییدکننده..."
+                      value={endorserUsername}
+                      onChange={(e) => setEndorserUsername(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      disabled={submittingMethod === 'peer_endorsement'}
+                      onClick={() => void handleSubmitCredentialMethod('peer_endorsement')}
+                    >
+                      {submittingMethod === 'peer_endorsement' ? 'ارسال...' : 'ارسال درخواست'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -145,12 +145,26 @@ export interface PortfolioItemCreateInput {
 }
 
 export type WorkerCredentialKind = 'experience' | 'certificate';
+export type CredentialMethodType =
+  | 'university_degree'
+  | 'business_license'
+  | 'technical_cert'
+  | 'peer_endorsement';
+export type VerificationStatus = 'pending' | 'verified' | 'rejected';
 
 export interface WorkerCredential {
   id: number;
   skill_id?: number | null;
   skill_name?: string | null;
   kind: WorkerCredentialKind;
+  credential_type?: CredentialMethodType | '';
+  credential_type_label?: string;
+  tracking_code?: string;
+  endorser_username?: string | null;
+  endorser_name?: string | null;
+  verification_status?: VerificationStatus;
+  verification_status_label?: string;
+  responded_at?: string | null;
   title: string;
   organization: string;
   period: string;
@@ -161,12 +175,34 @@ export interface WorkerCredential {
 
 export interface WorkerCredentialCreateInput {
   skill_id?: number | null;
-  kind: WorkerCredentialKind;
-  title: string;
+  kind?: WorkerCredentialKind;
+  credential_type?: CredentialMethodType;
+  tracking_code?: string;
+  endorser_username?: string;
+  title?: string;
   organization?: string;
   period?: string;
   description?: string;
   document_image?: File | null;
+}
+
+export interface IncomingEndorsementRequest {
+  id: number;
+  requester_id: number;
+  requester_name: string;
+  requester_username: string;
+  requester_avatar: string | null;
+  skill_id: number;
+  skill_name: string;
+  verification_status: VerificationStatus;
+  verification_status_label: string;
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface IncomingEndorsementListResponse {
+  pending_count: number;
+  results: IncomingEndorsementRequest[];
 }
 
 export interface ProfileStats {

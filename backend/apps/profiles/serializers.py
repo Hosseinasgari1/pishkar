@@ -334,6 +334,11 @@ class WorkerCredentialSerializer(serializers.ModelSerializer):
     document_image = serializers.SerializerMethodField()
     skill_id = serializers.SerializerMethodField()
     skill_name = serializers.SerializerMethodField()
+    credential_type_label = serializers.SerializerMethodField()
+    tracking_code = serializers.SerializerMethodField()
+    endorser_username = serializers.SerializerMethodField()
+    endorser_name = serializers.SerializerMethodField()
+    verification_status_label = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkerCredential
@@ -342,6 +347,14 @@ class WorkerCredentialSerializer(serializers.ModelSerializer):
             "skill_id",
             "skill_name",
             "kind",
+            "credential_type",
+            "credential_type_label",
+            "tracking_code",
+            "endorser_username",
+            "endorser_name",
+            "verification_status",
+            "verification_status_label",
+            "responded_at",
             "title",
             "organization",
             "period",
@@ -359,6 +372,30 @@ class WorkerCredentialSerializer(serializers.ModelSerializer):
     def get_skill_name(self, obj: WorkerCredential) -> str | None:
         return obj.skill.name if obj.skill_id and obj.skill else None
 
+    def get_credential_type_label(self, obj: WorkerCredential) -> str:
+        return obj.get_credential_type_display() if obj.credential_type else ""
+
+    def get_tracking_code(self, obj: WorkerCredential) -> str:
+        request = self.context.get("request")
+        if request is not None and getattr(request.user, "id", None) == obj.user_id:
+            return obj.tracking_code
+        return ""
+
+    def get_endorser_username(self, obj: WorkerCredential) -> str | None:
+        request = self.context.get("request")
+        if request is not None and getattr(request.user, "id", None) == obj.user_id and obj.endorser_id:
+            return obj.endorser.username
+        return None
+
+    def get_endorser_name(self, obj: WorkerCredential) -> str | None:
+        if not obj.endorser_id or not obj.endorser:
+            return None
+        profile = getattr(obj.endorser, "profile", None)
+        return (profile.full_name if profile and profile.full_name else obj.endorser.username)
+
+    def get_verification_status_label(self, obj: WorkerCredential) -> str:
+        return obj.get_verification_status_display()
+
 
 class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
     skill_id = serializers.PrimaryKeyRelatedField(
@@ -367,12 +404,35 @@ class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    title = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    credential_type = serializers.ChoiceField(
+        choices=WorkerCredential.CredentialType.choices,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    tracking_code = serializers.CharField(
+        max_length=120,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    endorser_username = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        default="",
+    )
 
     class Meta:
         model = WorkerCredential
         fields = (
             "skill_id",
             "kind",
+            "credential_type",
+            "tracking_code",
+            "endorser_username",
             "title",
             "organization",
             "period",
@@ -381,10 +441,7 @@ class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
         )
 
     def validate_title(self, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise serializers.ValidationError("عنوان سابقه یا مدرک الزامی است.")
-        return cleaned
+        return value.strip()
 
     def validate_organization(self, value: str) -> str:
         return value.strip()
@@ -394,6 +451,155 @@ class WorkerCredentialCreateSerializer(serializers.ModelSerializer):
 
     def validate_description(self, value: str) -> str:
         return value.strip()
+
+    def validate(self, attrs):
+        credential_type = attrs.get("credential_type") or ""
+        tracking_code = (attrs.get("tracking_code") or "").strip()
+        raw_endorser = attrs.pop("endorser_username", "") or ""
+        endorser_username = raw_endorser.strip().lstrip("@")
+        skill = attrs.get("skill")
+        request = self.context.get("request")
+        current_user = getattr(request, "user", None)
+
+        if credential_type in (
+            WorkerCredential.CredentialType.UNIVERSITY_DEGREE,
+            WorkerCredential.CredentialType.BUSINESS_LICENSE,
+            WorkerCredential.CredentialType.TECHNICAL_CERT,
+        ):
+            if skill is None:
+                raise serializers.ValidationError({"skill_id": "انتخاب مهارت الزامی است."})
+            if not tracking_code:
+                raise serializers.ValidationError({"tracking_code": "کد پیگیری مدرک الزامی است."})
+            attrs["tracking_code"] = tracking_code
+            attrs["kind"] = WorkerCredential.Kind.CERTIFICATE
+            attrs["verification_status"] = WorkerCredential.VerificationStatus.VERIFIED
+            if not attrs.get("title"):
+                attrs["title"] = WorkerCredential.CredentialType(credential_type).label
+            return attrs
+
+        if credential_type == WorkerCredential.CredentialType.PEER_ENDORSEMENT:
+            if skill is None:
+                raise serializers.ValidationError({"skill_id": "انتخاب مهارت الزامی است."})
+            if not endorser_username:
+                raise serializers.ValidationError(
+                    {"endorser_username": "نام کاربری نیروی کار تاییدکننده الزامی است."}
+                )
+
+            endorser = (
+                User.objects.filter(
+                    username__iexact=endorser_username,
+                    is_active=True,
+                    is_phone_verified=True,
+                )
+                .select_related("profile", "worker_profile")
+                .first()
+            )
+            if endorser is None:
+                raise serializers.ValidationError(
+                    {"endorser_username": "نیروی کار فعالی با این نام کاربری یافت نشد."}
+                )
+            if current_user is not None and endorser.id == current_user.id:
+                raise serializers.ValidationError(
+                    {"endorser_username": "نمی‌توانید نام کاربری خودتان را وارد کنید."}
+                )
+
+            has_registered_skill = (
+                WorkerProfile.objects.filter(user=endorser, skills=skill).exists()
+                or WorkerSkillSetting.objects.filter(
+                    worker_profile__user=endorser,
+                    skill=skill,
+                ).exists()
+            )
+            has_verified_credential = WorkerCredential.objects.filter(
+                user=endorser,
+                skill=skill,
+                kind=WorkerCredential.Kind.CERTIFICATE,
+                verification_status=WorkerCredential.VerificationStatus.VERIFIED,
+            ).exists()
+            if not (has_registered_skill and has_verified_credential):
+                raise serializers.ValidationError(
+                    {
+                        "endorser_username": (
+                            f"این کاربر باید مهارت «{skill.name}» و مدرک تاییدشده آن را "
+                            "در پروفایل خود ثبت کرده باشد."
+                        )
+                    }
+                )
+
+            if current_user is not None and WorkerCredential.objects.filter(
+                user=current_user,
+                skill=skill,
+                credential_type=WorkerCredential.CredentialType.PEER_ENDORSEMENT,
+                endorser=endorser,
+                verification_status__in=[
+                    WorkerCredential.VerificationStatus.PENDING,
+                    WorkerCredential.VerificationStatus.VERIFIED,
+                ],
+            ).exists():
+                raise serializers.ValidationError(
+                    {"endorser_username": "درخواست تایید این مهارت قبلاً برای این کاربر ارسال شده است."}
+                )
+
+            endorser_profile = getattr(endorser, "profile", None)
+            endorser_display = (
+                endorser_profile.full_name
+                if endorser_profile and endorser_profile.full_name
+                else endorser.username
+            )
+            attrs["kind"] = WorkerCredential.Kind.CERTIFICATE
+            attrs["endorser"] = endorser
+            attrs["tracking_code"] = ""
+            attrs["verification_status"] = WorkerCredential.VerificationStatus.PENDING
+            if not attrs.get("title"):
+                attrs["title"] = f"تایید توسط {endorser_display}"
+            return attrs
+
+        # Legacy experience / certificate payload requires title
+        if not (attrs.get("title") or "").strip():
+            raise serializers.ValidationError({"title": "عنوان سابقه یا مدرک الزامی است."})
+        return attrs
+
+
+class IncomingEndorsementSerializer(serializers.ModelSerializer):
+    requester_id = serializers.IntegerField(source="user.id", read_only=True)
+    requester_name = serializers.SerializerMethodField()
+    requester_username = serializers.CharField(source="user.username", read_only=True)
+    requester_avatar = serializers.SerializerMethodField()
+    skill_id = serializers.IntegerField(source="skill.id", read_only=True)
+    skill_name = serializers.SerializerMethodField()
+    verification_status_label = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkerCredential
+        fields = (
+            "id",
+            "requester_id",
+            "requester_name",
+            "requester_username",
+            "requester_avatar",
+            "skill_id",
+            "skill_name",
+            "verification_status",
+            "verification_status_label",
+            "created_at",
+            "responded_at",
+        )
+
+    def get_requester_name(self, obj: WorkerCredential) -> str:
+        profile = getattr(obj.user, "profile", None)
+        return profile.full_name if profile and profile.full_name else obj.user.username
+
+    def get_requester_avatar(self, obj: WorkerCredential) -> str | None:
+        profile = getattr(obj.user, "profile", None)
+        if not profile or not profile.avatar:
+            return None
+        return _abs_media_url(profile.avatar, self.context.get("request"))
+
+    def get_skill_name(self, obj: WorkerCredential) -> str:
+        return obj.skill.name if obj.skill_id and obj.skill else ""
+
+    def get_verification_status_label(self, obj: WorkerCredential) -> str:
+        return obj.get_verification_status_display()
 
 
 def _build_showcase_shared_data(user: User, request=None) -> dict:
@@ -409,7 +615,9 @@ def _build_showcase_shared_data(user: User, request=None) -> dict:
     )
 
     portfolio_items = list(PortfolioItem.objects.filter(user=user))
-    credentials = list(WorkerCredential.objects.filter(user=user).select_related("skill"))
+    credentials = list(
+        WorkerCredential.objects.filter(user=user).select_related("skill", "endorser", "endorser__profile")
+    )
     skill_settings = list(
         WorkerSkillSetting.objects.filter(worker_profile=worker_profile)
         .select_related("skill", "skill__parent")
