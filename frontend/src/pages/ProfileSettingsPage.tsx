@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BadgeCheck,
@@ -214,6 +214,38 @@ export function ProfileSettingsPage() {
     setRemoveCoverFlag(false);
     setCoverPreview(URL.createObjectURL(file));
   };
+
+  const registeredSkillIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const entry of profile?.worker_profile?.skill_settings || []) {
+      ids.add(entry.skill_id);
+    }
+    for (const sk of profile?.worker_profile?.skills || []) {
+      ids.add(sk.id);
+    }
+    return ids;
+  }, [profile]);
+
+  const availableSkillGroups = useMemo(
+    () =>
+      skillsTree
+        .map((category) => {
+          const items = (category.children.length > 0 ? category.children : [category]).filter(
+            (skill) => !registeredSkillIds.has(skill.id)
+          );
+          return { id: category.id, name: category.name, items };
+        })
+        .filter((group) => group.items.length > 0),
+    [skillsTree, registeredSkillIds]
+  );
+
+  useEffect(() => {
+    if (selectedSkill && registeredSkillIds.has(selectedSkill.id)) {
+      setSelectedSkill(null);
+      setSelectedWorkModes([]);
+      setLocationValue(null);
+    }
+  }, [selectedSkill, registeredSkillIds]);
 
   const selectSkill = (skill: SkillCategoryChild) => {
     setSelectedSkill(skill);
@@ -661,12 +693,16 @@ export function ProfileSettingsPage() {
                   <h2 className="section-title">
                     <Sparkles size={15} /> انتخاب و ثبت مهارت *
                   </h2>
-                  {skillsTree.map((category) => (
-                    <div key={category.id} className="skill-group">
-                      <div className="skill-group-title">{category.name}</div>
-                      <div className="chip-list">
-                        {(category.children.length > 0 ? category.children : [category]).map(
-                          (skill) => {
+                  {availableSkillGroups.length === 0 ? (
+                    <p className="field-hint" style={{ margin: 0 }}>
+                      تمام مهارت‌های موجود در پروفایل شما ثبت شده‌اند. با حذف هر مهارت از لیست بالا، دوباره برای انتخاب در این بخش نمایش داده می‌شود.
+                    </p>
+                  ) : (
+                    availableSkillGroups.map((category) => (
+                      <div key={category.id} className="skill-group">
+                        <div className="skill-group-title">{category.name}</div>
+                        <div className="chip-list">
+                          {category.items.map((skill) => {
                             const selected = selectedSkill?.id === skill.id;
                             return (
                               <label
@@ -682,11 +718,11 @@ export function ProfileSettingsPage() {
                                 <span>{skill.name}</span>
                               </label>
                             );
-                          }
-                        )}
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
 
                 {selectedSkill && (
