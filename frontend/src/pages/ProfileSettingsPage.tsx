@@ -17,6 +17,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -107,6 +108,7 @@ export function ProfileSettingsPage() {
   const [removeCoverFlag, setRemoveCoverFlag] = useState(false);
 
   const [selectedSkill, setSelectedSkill] = useState<SkillCategoryChild | null>(null);
+  const [skillSearch, setSkillSearch] = useState('');
   const [selectedWorkModes, setSelectedWorkModes] = useState<SkillWorkMode[]>([]);
   const [locationValue, setLocationValue] = useState<GeoLocation | null>(null);
   const [deletingSkillId, setDeletingSkillId] = useState<number | null>(null);
@@ -243,6 +245,27 @@ export function ProfileSettingsPage() {
     [skillsTree, registeredSkillIds]
   );
 
+  const filteredSkillGroups = useMemo(() => {
+    const normalizeFa = (val: string) =>
+      val
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/[\u200c\s]+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const q = normalizeFa(skillSearch);
+    if (!q) return availableSkillGroups;
+
+    return availableSkillGroups
+      .map((group) => {
+        if (normalizeFa(group.name).includes(q)) return group;
+        const matchedItems = group.items.filter((skill) => normalizeFa(skill.name).includes(q));
+        return { ...group, items: matchedItems };
+      })
+      .filter((group) => group.items.length > 0);
+  }, [availableSkillGroups, skillSearch]);
+
   useEffect(() => {
     if (selectedSkill && registeredSkillIds.has(selectedSkill.id)) {
       setSelectedSkill(null);
@@ -329,6 +352,7 @@ export function ProfileSettingsPage() {
       await refreshUser();
       // Reset to clean blank state so user can immediately configure & add another skill
       setSelectedSkill(null);
+      setSkillSearch('');
       setSelectedWorkModes([]);
       setLocationValue(null);
       setSaveSuccess('مهارت با موفقیت ثبت و به پروفایل اضافه شد. می‌توانید مهارت جدیدی انتخاب کنید.');
@@ -786,6 +810,31 @@ export function ProfileSettingsPage() {
               </section>
             ) : null}
 
+            {/* Search box right above skill selector */}
+            {availableSkillGroups.length > 0 && (
+              <div className="explore-search-bar">
+                <Search size={17} className="explore-search-icon" />
+                <input
+                  type="search"
+                  value={skillSearch}
+                  onChange={(e) => setSkillSearch(e.target.value)}
+                  placeholder="جستجوی مهارت یا دسته‌بندی..."
+                  className="explore-search-input"
+                  aria-label="جستجوی مهارت"
+                />
+                {skillSearch && (
+                  <button
+                    type="button"
+                    className="explore-search-clear"
+                    onClick={() => setSkillSearch('')}
+                    aria-label="پاک کردن جستجو"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Add / Configure One Skill at a Time (Radio selection -> resets blank after save) */}
             <section className="settings-editor-card">
               <form className="form-stack" onSubmit={(e) => void onSaveSkillsAndScope(e)} noValidate>
@@ -797,8 +846,21 @@ export function ProfileSettingsPage() {
                     <p className="field-hint" style={{ margin: 0 }}>
                       تمام مهارت‌های موجود در پروفایل شما ثبت شده‌اند. با حذف هر مهارت از لیست بالا، دوباره برای انتخاب در این بخش نمایش داده می‌شود.
                     </p>
+                  ) : filteredSkillGroups.length === 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-start' }}>
+                      <p className="field-hint" style={{ margin: 0 }}>
+                        مهارتی با عبارت «{skillSearch.trim()}» پیدا نشد.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => setSkillSearch('')}
+                      >
+                        پاک کردن جستجو
+                      </button>
+                    </div>
                   ) : (
-                    availableSkillGroups.map((category) => (
+                    filteredSkillGroups.map((category) => (
                       <div key={category.id} className="skill-group">
                         <div className="skill-group-title">{category.name}</div>
                         <div className="chip-list">
