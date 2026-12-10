@@ -32,9 +32,15 @@ import {
   SkillCategoryTree,
   WorkerCredential,
 } from '../api/types';
+import {
+  NetworkModalTab,
+  ProfileNetworkModal,
+  SendColleagueOfferModal,
+} from './ProfileNetworkModal';
 
 export interface WorkerShowcaseProps {
   mode: 'self' | 'public';
+  workerId?: number;
   displayName: string;
   avatar: string | null;
   coverImage: string | null;
@@ -47,6 +53,7 @@ export interface WorkerShowcaseProps {
   portfolioItems: PortfolioItem[];
   credentials: WorkerCredential[];
   followersCount?: number;
+  followingCount?: number;
   colleaguesCount?: number;
   isFollowing?: boolean;
   followBusy?: boolean;
@@ -54,6 +61,7 @@ export interface WorkerShowcaseProps {
   colleagueStatus?: ColleagueStatus;
   colleagueBusy?: boolean;
   onColleagueAction?: () => void;
+  onRefreshNetwork?: () => void;
   onOrderWork?: () => void;
   loadError?: string | null;
   publicContextBanner?: React.ReactNode;
@@ -150,6 +158,7 @@ function categoryToneClass(categoryName: string): string {
 
 export function WorkerShowcase({
   mode,
+  workerId,
   displayName,
   avatar,
   coverImage,
@@ -161,6 +170,7 @@ export function WorkerShowcase({
   portfolioItems,
   credentials,
   followersCount = 0,
+  followingCount = 0,
   colleaguesCount = 0,
   isFollowing,
   followBusy,
@@ -168,6 +178,7 @@ export function WorkerShowcase({
   colleagueStatus = 'none',
   colleagueBusy,
   onColleagueAction,
+  onRefreshNetwork,
   onOrderWork,
   loadError,
   publicContextBanner,
@@ -184,6 +195,8 @@ export function WorkerShowcase({
 }: WorkerShowcaseProps) {
   const isSelf = mode === 'self';
   const [activeShowcaseTab, setActiveShowcaseTab] = useState<ShowcaseContentTab>(initialContentTab);
+  const [networkTabOpen, setNetworkTabOpen] = useState<NetworkModalTab | null>(null);
+  const [offerModalOpen, setOfferModalOpen] = useState(false);
   const [lightboxItem, setLightboxItem] = useState<{
     title: string;
     image?: string | null;
@@ -375,6 +388,16 @@ export function WorkerShowcase({
                   </span>
                 </button>
               )}
+              {colleagueStatus === 'accepted' && workerId && (
+                <button
+                  type="button"
+                  className="profile-edit-pill-btn"
+                  onClick={() => setOfferModalOpen(true)}
+                >
+                  <Briefcase size={14} />
+                  <span>پیشنهاد همکاری / کار</span>
+                </button>
+              )}
               <button type="button" className="showcase-ghost-pill-btn" onClick={onBack}>
                 <ChevronRight size={14} />
                 <span>بازگشت</span>
@@ -390,12 +413,34 @@ export function WorkerShowcase({
             <h1 className="profile-display-name">{displayName}</h1>
             <AvailabilityWifiIcon available={workerCompleted} />
           </div>
-          <div className="profile-network-meta">
-            <span>{followersCount.toLocaleString('fa-IR')} دنبال‌کننده</span>
-            <span className="profile-network-dot" aria-hidden="true">
-              •
-            </span>
-            <span>{colleaguesCount.toLocaleString('fa-IR')} همکار</span>
+          <div className="profile-network-bar" aria-label="شبکه ارتباطی و همکاران">
+            <button
+              type="button"
+              className="profile-network-pill is-colleague"
+              onClick={() => setNetworkTabOpen('colleagues')}
+            >
+              <Users size={13} />
+              <strong>{colleaguesCount.toLocaleString('fa-IR')}</strong>
+              <span>همکار</span>
+            </button>
+            <button
+              type="button"
+              className="profile-network-pill"
+              onClick={() => setNetworkTabOpen('followers')}
+            >
+              <UserCheck size={13} />
+              <strong>{followersCount.toLocaleString('fa-IR')}</strong>
+              <span>دنبال‌کننده</span>
+            </button>
+            <button
+              type="button"
+              className="profile-network-pill"
+              onClick={() => setNetworkTabOpen('following')}
+            >
+              <UserPlus size={13} />
+              <strong>{followingCount.toLocaleString('fa-IR')}</strong>
+              <span>دنبال‌شده</span>
+            </button>
           </div>
         </div>
 
@@ -909,6 +954,23 @@ export function WorkerShowcase({
             </div>
           </div>
         </div>
+      )}
+
+      <ProfileNetworkModal
+        open={networkTabOpen !== null}
+        onClose={() => setNetworkTabOpen(null)}
+        isSelf={isSelf}
+        workerId={workerId}
+        initialTab={networkTabOpen || 'colleagues'}
+        onCountsChanged={onRefreshNetwork}
+      />
+
+      {!isSelf && workerId && (
+        <SendColleagueOfferModal
+          open={offerModalOpen}
+          onClose={() => setOfferModalOpen(false)}
+          presetRecipient={{ id: workerId, full_name: displayName }}
+        />
       )}
     </div>
   );

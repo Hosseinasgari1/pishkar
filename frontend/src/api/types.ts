@@ -271,6 +271,40 @@ export interface IncomingColleagueListResponse {
   results: IncomingColleagueRequest[];
 }
 
+export type ColleagueOfferType = 'team_collaboration' | 'job_referral';
+export type ColleagueOfferStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface ColleagueCollaborationOffer {
+  id: number;
+  offer_type: ColleagueOfferType;
+  offer_type_label: string;
+  title: string;
+  message: string;
+  status: ColleagueOfferStatus;
+  status_label: string;
+  job_request_id: number | null;
+  sender_id: number;
+  sender_name: string;
+  sender_avatar: string | null;
+  recipient_id: number;
+  recipient_name: string;
+  recipient_avatar: string | null;
+  direction: 'incoming' | 'outgoing';
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface ColleagueOfferListResponse {
+  pending_count: number;
+  results: ColleagueCollaborationOffer[];
+}
+
+export interface ProfileNetworkResponse {
+  followers: PublicCreatorSummary[];
+  following: PublicCreatorSummary[];
+  colleagues: PublicCreatorSummary[];
+}
+
 export interface ProfileStats {
   completed_jobs_count: number;
   portfolio_count: number;
@@ -338,6 +372,7 @@ export interface PublicCreatorSummary {
   avatar: string | null;
   is_verified: boolean;
   is_following: boolean;
+  colleague_status?: ColleagueStatus;
   skills: { id: number; name: string }[];
 }
 

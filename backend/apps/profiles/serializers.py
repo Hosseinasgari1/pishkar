@@ -6,6 +6,7 @@ from rest_framework import serializers
 from apps.accounts.models import User
 from apps.common.utils import normalize_iranian_legal_id, normalize_iranian_national_code
 from apps.profiles.models import (
+    ColleagueCollaborationOffer,
     ColleagueConnection,
     EmployerProfile,
     PortfolioItem,
@@ -978,6 +979,37 @@ def _get_colleague_relation(viewer: User | None, target: User) -> tuple[str, int
     return "none", None
 
 
+def _get_colleague_status_map(viewer: User | None, target_ids) -> dict[int, str]:
+    ids = {tid for tid in target_ids if tid}
+    if viewer is None or not viewer.is_authenticated or not ids:
+        return {}
+    ids.discard(viewer.id)
+    if not ids:
+        return {}
+
+    result: dict[int, str] = {}
+    conns = ColleagueConnection.objects.filter(
+        status__in=[
+            ColleagueConnection.Status.PENDING,
+            ColleagueConnection.Status.ACCEPTED,
+        ]
+    ).filter(
+        Q(requester=viewer, recipient_id__in=ids)
+        | Q(recipient=viewer, requester_id__in=ids)
+    ).order_by("-created_at", "-id")
+    for conn in conns:
+        other_id = conn.recipient_id if conn.requester_id == viewer.id else conn.requester_id
+        if conn.status == ColleagueConnection.Status.ACCEPTED:
+            result[other_id] = "accepted"
+        elif other_id not in result:
+            result[other_id] = (
+                "pending_outgoing"
+                if conn.requester_id == viewer.id
+                else "pending_incoming"
+            )
+    return result
+
+
 class IncomingColleagueRequestSerializer(serializers.ModelSerializer):
     requester_id = serializers.IntegerField(source="requester.id", read_only=True)
     requester_name = serializers.SerializerMethodField()
@@ -1025,6 +1057,70 @@ class IncomingColleagueRequestSerializer(serializers.ModelSerializer):
 
     def get_status_label(self, obj: ColleagueConnection) -> str:
         return obj.get_status_display()
+
+
+class ColleagueCollaborationOfferSerializer(serializers.ModelSerializer):
+    sender_id = serializers.IntegerField(source="sender.id", read_only=True)
+    sender_name = serializers.SerializerMethodField()
+    sender_avatar = serializers.SerializerMethodField()
+    recipient_id = serializers.IntegerField(source="recipient.id", read_only=True)
+    recipient_name = serializers.SerializerMethodField()
+    recipient_avatar = serializers.SerializerMethodField()
+    offer_type_label = serializers.CharField(source="get_offer_type_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    job_request_id = serializers.IntegerField(read_only=True)
+    direction = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ColleagueCollaborationOffer
+        fields = (
+            "id",
+            "offer_type",
+            "offer_type_label",
+            "title",
+            "message",
+            "status",
+            "status_label",
+            "job_request_id",
+            "sender_id",
+            "sender_name",
+            "sender_avatar",
+            "recipient_id",
+            "recipient_name",
+            "recipient_avatar",
+            "direction",
+            "created_at",
+            "responded_at",
+        )
+
+    def _display_name(self, user: User) -> str:
+        profile = getattr(user, "profile", None)
+        return profile.full_name if profile and profile.full_name else user.username
+
+    def _avatar_url(self, user: User) -> str | None:
+        profile = getattr(user, "profile", None)
+        if not profile or not profile.avatar:
+            return None
+        return _abs_media_url(profile.avatar, self.context.get("request"))
+
+    def get_sender_name(self, obj: ColleagueCollaborationOffer) -> str:
+        return self._display_name(obj.sender)
+
+    def get_sender_avatar(self, obj: ColleagueCollaborationOffer) -> str | None:
+        return self._avatar_url(obj.sender)
+
+    def get_recipient_name(self, obj: ColleagueCollaborationOffer) -> str:
+        return self._display_name(obj.recipient)
+
+    def get_recipient_avatar(self, obj: ColleagueCollaborationOffer) -> str | None:
+        return self._avatar_url(obj.recipient)
+
+    def get_direction(self, obj: ColleagueCollaborationOffer) -> str:
+        request = self.context.get("request")
+        viewer = getattr(request, "user", None)
+        if viewer is not None and viewer.is_authenticated and obj.recipient_id == viewer.id:
+            return "incoming"
+        return "outgoing"
 
 
 def build_profile_payload(user: User, request=None) -> dict:
@@ -1137,6 +1233,7 @@ def serialize_public_creator(
     creator: User,
     *,
     following_ids: set[int] | None = None,
+    colleague_status_map: dict[int, str] | None = None,
     request=None,
 ) -> dict:
     """Compact safe summary of a creator/worker for feed stories, cards, and explorer."""
@@ -1155,6 +1252,7 @@ def serialize_public_creator(
         "avatar": _abs_media_url(profile.avatar, request) if profile else None,
         "is_verified": bool(creator.is_phone_verified and profile and profile.is_completed),
         "is_following": creator.id in (following_ids or set()),
+        "colleague_status": (colleague_status_map or {}).get(creator.id, "none"),
         "skills": [{"id": s.id, "name": s.name} for s in skills[:4]],
     }
 

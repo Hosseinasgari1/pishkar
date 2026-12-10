@@ -35,6 +35,15 @@ export function ProfilePage() {
     }
   }, [navigate, requestedTab]);
 
+  const refreshProfileCounts = async () => {
+    try {
+      const prof = await profileApi.getProfile();
+      setProfile(prof);
+    } catch {
+      // ignore transient error
+    }
+  };
+
   useEffect(() => {
     let active = true;
     async function load() {
@@ -135,7 +144,9 @@ export function ProfilePage() {
         portfolioItems={profile?.portfolio_items || []}
         credentials={profile?.credentials || []}
         followersCount={profile?.followers_count || 0}
+        followingCount={profile?.following_count || 0}
         colleaguesCount={profile?.colleagues_count || 0}
+        onRefreshNetwork={() => void refreshProfileCounts()}
         loadError={loadError}
         initialContentTab={resolveInitialTab(requestedTab)}
         onBack={() => navigate(-1)}

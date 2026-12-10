@@ -107,6 +107,16 @@ export function WorkerPublicProfilePage() {
     }
   };
 
+  const refreshWorker = async () => {
+    if (!numericId || Number.isNaN(numericId)) return;
+    try {
+      const prof = await profileApi.getPublicWorkerProfile(numericId);
+      setWorker(prof);
+    } catch {
+      // ignore transient error
+    }
+  };
+
   const handleBack = () => {
     if (fromRequestId) {
       navigate(`/requests/${fromRequestId}`);
@@ -165,6 +175,7 @@ export function WorkerPublicProfilePage() {
     <AppShell hideTopBar hidePageHeader flush>
       <WorkerShowcase
         mode="public"
+        workerId={worker.id}
         displayName={worker.full_name || 'کاربر پیشکار'}
         avatar={worker.avatar}
         coverImage={worker.cover_image}
@@ -177,6 +188,7 @@ export function WorkerPublicProfilePage() {
         portfolioItems={worker.portfolio_items || []}
         credentials={worker.credentials || []}
         followersCount={worker.followers_count || 0}
+        followingCount={worker.following_count || 0}
         colleaguesCount={worker.colleagues_count || 0}
         isFollowing={worker.is_following}
         followBusy={followBusy}
@@ -184,6 +196,7 @@ export function WorkerPublicProfilePage() {
         colleagueStatus={worker.colleague_status}
         colleagueBusy={colleagueBusy}
         onColleagueAction={handleColleagueAction}
+        onRefreshNetwork={() => void refreshWorker()}
         onOrderWork={handleOrderWork}
         publicContextBanner={contextBanner}
         onBack={handleBack}

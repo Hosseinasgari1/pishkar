@@ -383,3 +383,60 @@ class ColleagueConnection(models.Model):
 
     def __str__(self) -> str:
         return f"ColleagueConnection({self.requester_id} <-> {self.recipient_id}, {self.status})"
+
+
+class ColleagueCollaborationOffer(models.Model):
+    """Job referral or team collaboration offer exchanged between mutual colleagues."""
+
+    class OfferType(models.TextChoices):
+        TEAM_COLLABORATION = "team_collaboration", "پیشنهاد همکاری در یک کار"
+        JOB_REFERRAL = "job_referral", "پیشنهاد کاری مرتبط"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار پاسخ"
+        ACCEPTED = "accepted", "پذیرفته شده"
+        REJECTED = "rejected", "رد شده"
+
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sent_colleague_offers",
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="received_colleague_offers",
+    )
+    offer_type = models.CharField(
+        max_length=24,
+        choices=OfferType.choices,
+        default=OfferType.TEAM_COLLABORATION,
+    )
+    job_request = models.ForeignKey(
+        "jobs.JobRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="colleague_offers",
+    )
+    title = models.CharField(max_length=160)
+    message = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    responded_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(sender=models.F("recipient")),
+                name="prevent_self_colleague_offer",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"ColleagueOffer({self.sender_id} -> {self.recipient_id}, {self.offer_type}, {self.status})"

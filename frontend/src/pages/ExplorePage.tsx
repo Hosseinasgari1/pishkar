@@ -46,6 +46,7 @@ export function ExplorePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [followBusyIds, setFollowBusyIds] = useState<Record<number, boolean>>({});
+  const [colleagueBusyIds, setColleagueBusyIds] = useState<Record<number, boolean>>({});
   const [selectedPost, setSelectedPost] = useState<FeedShowcaseItem | null>(null);
 
   useEffect(() => {
@@ -102,6 +103,32 @@ export function ExplorePage() {
       setError(extractApiErrorMessage(err, 'خطا در تغییر وضعیت دنبال‌کردن.'));
     } finally {
       setFollowBusyIds((prev) => ({ ...prev, [creator.id]: false }));
+    }
+  };
+
+  const handleColleagueAction = async (creator: PublicCreatorSummary) => {
+    if (colleagueBusyIds[creator.id]) return;
+    const status = creator.colleague_status || 'none';
+    try {
+      setColleagueBusyIds((prev) => ({ ...prev, [creator.id]: true }));
+      const res =
+        status === 'none' || status === 'pending_incoming'
+          ? await profileApi.sendColleagueRequest(creator.id)
+          : await profileApi.removeColleague(creator.id);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              creators: prev.creators.map((c) =>
+                c.id === creator.id ? { ...c, colleague_status: res.colleague_status } : c
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'تغییر وضعیت همکاری ناموفق بود.'));
+    } finally {
+      setColleagueBusyIds((prev) => ({ ...prev, [creator.id]: false }));
     }
   };
 
@@ -362,24 +389,45 @@ export function ExplorePage() {
                           )}
                         </div>
                       </Link>
-                      <button
-                        type="button"
-                        className={`feed-follow-btn ${creator.is_following ? 'is-following' : ''}`}
-                        onClick={() => void handleToggleFollow(creator)}
-                        disabled={Boolean(followBusyIds[creator.id])}
-                      >
-                        {creator.is_following ? (
-                          <>
-                            <UserCheck size={14} />
-                            <span>دنبال شده</span>
-                          </>
-                        ) : (
-                          <>
-                            <UserPlus size={14} />
-                            <span>دنبال کردن</span>
-                          </>
-                        )}
-                      </button>
+                      <div className="explore-creator-cta-col">
+                        <button
+                          type="button"
+                          className={`feed-follow-btn ${creator.is_following ? 'is-following' : ''}`}
+                          onClick={() => void handleToggleFollow(creator)}
+                          disabled={Boolean(followBusyIds[creator.id])}
+                        >
+                          {creator.is_following ? (
+                            <>
+                              <UserCheck size={14} />
+                              <span>دنبال شده</span>
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus size={14} />
+                              <span>دنبال کردن</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className={`profile-colleague-mini-btn ${
+                            creator.colleague_status === 'accepted' ? 'is-accepted' : ''
+                          }`}
+                          onClick={() => void handleColleagueAction(creator)}
+                          disabled={Boolean(colleagueBusyIds[creator.id])}
+                        >
+                          <Users size={13} />
+                          <span>
+                            {creator.colleague_status === 'accepted'
+                              ? 'همکار'
+                              : creator.colleague_status === 'pending_outgoing'
+                                ? 'ارسال شد'
+                                : creator.colleague_status === 'pending_incoming'
+                                  ? 'پذیرش'
+                                  : 'همکاری'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

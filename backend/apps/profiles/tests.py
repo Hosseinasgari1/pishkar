@@ -939,8 +939,83 @@ class MeAndProfileTests(APITestCase):
         self.assertEqual(me_alice.status_code, status.HTTP_200_OK)
         self.assertEqual(me_alice.data["colleagues_count"], 1)
 
-        # Removing colleague resets to none
+        # Network endpoint lists followers / following / colleagues properly
+        alice_net = self.client.get(reverse("me-network"))
+        self.assertEqual(alice_net.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(alice_net.data["following"]), 1)
+        self.assertEqual(alice_net.data["following"][0]["id"], bob.id)
+        self.assertEqual(len(alice_net.data["colleagues"]), 1)
+        self.assertEqual(alice_net.data["colleagues"][0]["id"], bob.id)
+        self.assertEqual(alice_net.data["colleagues"][0]["colleague_status"], "accepted")
+
+        # 3. Colleagues can send bidirectional job referrals / collaboration offers
+        cat = SkillCategory.objects.get(pk=19)
+        job_req = JobRequest.objects.create(
+            employer=bob,
+            category=cat,
+            description="پروژه طراحی رابط کاربری جدید",
+            work_mode="remote",
+            work_modes=["remote"],
+            workers_needed=2,
+        )
+        offer_res = self.client.post(
+            reverse("me-colleague-offers"),
+            {
+                "recipient_id": bob.id,
+                "offer_type": "team_collaboration",
+                "job_request_id": job_req.id,
+                "title": "همکاری در طراحی رابط کاربری",
+                "message": "بخش طراحی رو من انجام می‌دم، توسعه با شما.",
+            },
+            format="json",
+        )
+        self.assertEqual(offer_res.status_code, status.HTTP_201_CREATED)
+        offer_id = offer_res.data["id"]
+        self.assertEqual(offer_res.data["direction"], "outgoing")
+        self.assertEqual(offer_res.data["job_request_id"], job_req.id)
+
+        # Bob receives offer and accepts it
+        self._authenticate(bob)
+        bob_offers = self.client.get(reverse("me-colleague-offers"))
+        self.assertEqual(bob_offers.status_code, status.HTTP_200_OK)
+        self.assertEqual(bob_offers.data["pending_count"], 1)
+        self.assertEqual(bob_offers.data["results"][0]["direction"], "incoming")
+
+        bob_accept_offer = self.client.post(
+            reverse("me-colleague-offer-respond", args=[offer_id]),
+            {"decision": "approve"},
+            format="json",
+        )
+        self.assertEqual(bob_accept_offer.status_code, status.HTTP_200_OK)
+        self.assertEqual(bob_accept_offer.data["status"], "accepted")
+
+        # Bob sends a referral back to Alice (vice versa!)
+        referral_res = self.client.post(
+            reverse("me-colleague-offers"),
+            {
+                "recipient_id": alice.id,
+                "offer_type": "job_referral",
+                "title": "معرفی کار جدید هم‌حوزه",
+                "message": "این کار دقیقاً به تخصص شما می‌خورد.",
+            },
+            format="json",
+        )
+        self.assertEqual(referral_res.status_code, status.HTTP_201_CREATED)
+
+        # Removing colleague resets to none and blocks future offers until re-accepted
+        self._authenticate(alice)
         del_res = self.client.delete(colleague_url)
         self.assertEqual(del_res.status_code, status.HTTP_200_OK)
         self.assertEqual(del_res.data["colleague_status"], "none")
         self.assertEqual(del_res.data["colleagues_count"], 0)
+
+        blocked_offer = self.client.post(
+            reverse("me-colleague-offers"),
+            {
+                "recipient_id": bob.id,
+                "offer_type": "job_referral",
+                "title": "ارسال تست بعد از قطع همکاری",
+            },
+            format="json",
+        )
+        self.assertEqual(blocked_offer.status_code, status.HTTP_400_BAD_REQUEST)

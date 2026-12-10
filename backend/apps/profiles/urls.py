@@ -1,16 +1,19 @@
 from django.urls import path
 
 from apps.profiles.views import (
+    ColleagueOfferListCreateView,
     CredentialDeleteView,
     CredentialListCreateView,
     HomeFeedView,
     IncomingColleagueRequestListView,
     IncomingCredentialVerificationListView,
     IncomingWorkCaseConfirmationListView,
+    MeNetworkView,
     MeProfileView,
     MeView,
     PortfolioDeleteView,
     PortfolioListCreateView,
+    RespondColleagueOfferView,
     RespondColleagueRequestView,
     RespondCredentialVerificationView,
     RespondWorkCaseConfirmationView,
@@ -19,6 +22,7 @@ from apps.profiles.views import (
     UnifiedExploreView,
     WorkerColleagueView,
     WorkerFollowView,
+    WorkerNetworkView,
     WorkerPublicProfileView,
     WorkerSkillSettingDeleteView,
     WorkerSkillSettingListCreateView,
@@ -78,6 +82,16 @@ urlpatterns = [
         name="worker-colleague",
     ),
     path(
+        "profiles/workers/<int:pk>/network/",
+        WorkerNetworkView.as_view(),
+        name="worker-network",
+    ),
+    path(
+        "me/network/",
+        MeNetworkView.as_view(),
+        name="me-network",
+    ),
+    path(
         "me/colleague-requests/",
         IncomingColleagueRequestListView.as_view(),
         name="me-colleague-requests",
@@ -86,6 +100,16 @@ urlpatterns = [
         "me/colleague-requests/<int:pk>/respond/",
         RespondColleagueRequestView.as_view(),
         name="me-colleague-request-respond",
+    ),
+    path(
+        "me/colleague-offers/",
+        ColleagueOfferListCreateView.as_view(),
+        name="me-colleague-offers",
+    ),
+    path(
+        "me/colleague-offers/<int:pk>/respond/",
+        RespondColleagueOfferView.as_view(),
+        name="me-colleague-offer-respond",
     ),
     path("feed/", HomeFeedView.as_view(), name="home-feed"),
     path("explore/", UnifiedExploreView.as_view(), name="unified-explore"),

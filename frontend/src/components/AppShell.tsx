@@ -52,16 +52,18 @@ export function AppShell({
 
     async function refreshBadges() {
       try {
-        const [inbox, list, unread, verifications, workCases, colleagueReqs] = await Promise.all([
-          jobsApi.getInvites(),
-          jobsApi.listRequests(),
-          chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
-          profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
-          profileApi
-            .getIncomingWorkCaseConfirmations()
-            .catch(() => ({ pending_count: 0, results: [] })),
-          profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
-        ]);
+        const [inbox, list, unread, verifications, workCases, colleagueReqs, colleagueOffers] =
+          await Promise.all([
+            jobsApi.getInvites(),
+            jobsApi.listRequests(),
+            chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
+            profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
+            profileApi
+              .getIncomingWorkCaseConfirmations()
+              .catch(() => ({ pending_count: 0, results: [] })),
+            profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
+            profileApi.getColleagueOffers().catch(() => ({ pending_count: 0, results: [] })),
+          ]);
         if (!active) return;
         setWorkerPendingCount(inbox.pending_count);
         setEmployerActionCount(
@@ -71,7 +73,8 @@ export function AppShell({
         setVerificationPendingCount(
           (verifications.pending_count || 0) +
             (workCases.pending_count || 0) +
-            (colleagueReqs.pending_count || 0)
+            (colleagueReqs.pending_count || 0) +
+            (colleagueOffers.pending_count || 0)
         );
       } catch {
         // Silent fallback on transient network issues

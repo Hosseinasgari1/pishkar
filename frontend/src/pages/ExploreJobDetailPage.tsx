@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Check, CheckCircle2, Wrench } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Users, Wrench } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
@@ -7,6 +7,7 @@ import { ExploreJobItem } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
 import { JobLocationBanner } from '../components/JobLocationBanner';
+import { SendColleagueOfferModal } from '../components/ProfileNetworkModal';
 import { getWorkModeLabel, INVITE_STATUS_META } from '../components/jobLabels';
 
 export function ExploreJobDetailPage() {
@@ -18,6 +19,7 @@ export function ExploreJobDetailPage() {
   const [job, setJob] = useState<ExploreJobItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isApplying, setIsApplying] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadJob = useCallback(async () => {
@@ -145,22 +147,42 @@ export function ExploreJobDetailPage() {
             )}
           </div>
 
-          {job.my_invite_id ? (
-            <Link to={`/jobs/${job.my_invite_id}`} className="btn-primary btn-full">
-              مشاهده وضعیت دعوت من
-            </Link>
-          ) : (
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {job.my_invite_id ? (
+              <Link to={`/jobs/${job.my_invite_id}`} className="btn-primary" style={{ flex: 1 }}>
+                مشاهده وضعیت دعوت من
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ flex: 1 }}
+                disabled={isApplying || !user?.worker_profile_completed}
+                onClick={() => void handleApply()}
+              >
+                <Check size={18} />
+                <span>{isApplying ? 'در حال ثبت...' : 'اعلام آمادگی و قبول کار'}</span>
+              </button>
+            )}
             <button
               type="button"
-              className="btn-primary btn-full"
-              disabled={isApplying || !user?.worker_profile_completed}
-              onClick={() => void handleApply()}
+              className="btn-secondary"
+              onClick={() => setShareModalOpen(true)}
             >
-              <Check size={18} />
-              <span>{isApplying ? 'در حال ثبت...' : 'اعلام آمادگی و قبول کار'}</span>
+              <Users size={16} />
+              <span>معرفی / همکاری به همکار</span>
             </button>
-          )}
+          </div>
         </div>
+      )}
+
+      {job && (
+        <SendColleagueOfferModal
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          jobRequestId={job.id}
+          defaultTitle={`${job.category.name} (#${job.id})`}
+        />
       )}
     </AppShell>
   );

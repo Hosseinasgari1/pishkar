@@ -1,5 +1,8 @@
 import { apiClient } from './client';
 import {
+  ColleagueCollaborationOffer,
+  ColleagueOfferListResponse,
+  ColleagueOfferType,
   ColleagueStatus,
   ExploreTab,
   GeoLocation,
@@ -12,6 +15,7 @@ import {
   IncomingWorkCaseConfirmationListResponse,
   PortfolioItem,
   PortfolioItemCreateInput,
+  ProfileNetworkResponse,
   ProfilePayload,
   ProfileUpdateInput,
   PublicWorkerProfile,
@@ -277,6 +281,48 @@ export const profileApi = {
   ): Promise<IncomingColleagueRequest> {
     const { data } = await apiClient.post<IncomingColleagueRequest>(
       `/me/colleague-requests/${id}/respond/`,
+      { decision }
+    );
+    return data;
+  },
+
+  async getMyNetwork(): Promise<ProfileNetworkResponse> {
+    const { data } = await apiClient.get<ProfileNetworkResponse>('/me/network/');
+    return data;
+  },
+
+  async getWorkerNetwork(workerId: number): Promise<ProfileNetworkResponse> {
+    const { data } = await apiClient.get<ProfileNetworkResponse>(
+      `/profiles/workers/${workerId}/network/`
+    );
+    return data;
+  },
+
+  async getColleagueOffers(): Promise<ColleagueOfferListResponse> {
+    const { data } = await apiClient.get<ColleagueOfferListResponse>('/me/colleague-offers/');
+    return data;
+  },
+
+  async sendColleagueOffer(input: {
+    recipient_id: number;
+    offer_type: ColleagueOfferType;
+    job_request_id?: number | null;
+    title: string;
+    message?: string;
+  }): Promise<ColleagueCollaborationOffer> {
+    const { data } = await apiClient.post<ColleagueCollaborationOffer>(
+      '/me/colleague-offers/',
+      input
+    );
+    return data;
+  },
+
+  async respondColleagueOffer(
+    id: number,
+    decision: 'approve' | 'reject'
+  ): Promise<ColleagueCollaborationOffer> {
+    const { data } = await apiClient.post<ColleagueCollaborationOffer>(
+      `/me/colleague-offers/${id}/respond/`,
       { decision }
     );
     return data;

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Check, Clock, MessageSquare, X } from 'lucide-react';
+import { ArrowRight, Check, Clock, MessageSquare, Users, X } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { jobsApi } from '../api/jobsApi';
 import { WorkerInvite } from '../api/types';
 import { AppShell } from '../components/AppShell';
 import { JobLocationBanner } from '../components/JobLocationBanner';
+import { SendColleagueOfferModal } from '../components/ProfileNetworkModal';
 import {
   formatCountdownMmSs,
   formatRemainingSeconds,
@@ -20,6 +21,7 @@ export function WorkerInviteDetailPage() {
   const [invite, setInvite] = useState<WorkerInvite | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isActing, setIsActing] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -234,7 +236,25 @@ export function WorkerInviteDetailPage() {
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            className="btn-secondary btn-full"
+            onClick={() => setShareModalOpen(true)}
+          >
+            <Users size={16} />
+            <span>ارسال پیشنهاد همکاری / معرفی این کار به همکار</span>
+          </button>
         </div>
+      )}
+
+      {invite && (
+        <SendColleagueOfferModal
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          jobRequestId={invite.job.id}
+          defaultTitle={`${invite.job.category.name} (#${invite.job.id})`}
+        />
       )}
     </AppShell>
   );

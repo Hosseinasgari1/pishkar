@@ -18,6 +18,7 @@ from apps.jobs.serializers import ExploreJobSerializer
 from apps.jobs.services.matching import match_open_requests_for_worker
 from apps.jobs.views import _worker_skill_context
 from apps.profiles.models import (
+    ColleagueCollaborationOffer,
     ColleagueConnection,
     EmployerProfile,
     PortfolioItem,
@@ -29,6 +30,7 @@ from apps.profiles.models import (
     WorkerSkillSetting,
 )
 from apps.profiles.serializers import (
+    ColleagueCollaborationOfferSerializer,
     IncomingColleagueRequestSerializer,
     IncomingEndorsementSerializer,
     IncomingWorkCaseConfirmationSerializer,
@@ -44,6 +46,7 @@ from apps.profiles.serializers import (
     WorkerSkillSettingUpsertSerializer,
     _get_colleague_ids,
     _get_colleague_relation,
+    _get_colleague_status_map,
     build_profile_payload,
     build_public_worker_payload,
     serialize_feed_showcase_item,
@@ -851,6 +854,240 @@ class RespondColleagueRequestView(APIView):
         )
 
 
+def _build_network_payload(target_user: User, viewer: User | None, request) -> dict:
+    follower_ids = list(
+        UserFollow.objects.filter(following=target_user).values_list("follower_id", flat=True)
+    )
+    following_ids = list(
+        UserFollow.objects.filter(follower=target_user).values_list("following_id", flat=True)
+    )
+    colleague_ids = list(_get_colleague_ids(target_user))
+
+    all_ids = set(follower_ids) | set(following_ids) | set(colleague_ids)
+    users_by_id = (
+        User.objects.filter(id__in=all_ids, is_active=True, is_phone_verified=True)
+        .select_related("profile", "worker_profile")
+        .prefetch_related("worker_profile__skills__parent")
+        .in_bulk()
+    )
+
+    viewer_following_ids = (
+        set(
+            UserFollow.objects.filter(
+                follower=viewer, following_id__in=all_ids
+            ).values_list("following_id", flat=True)
+        )
+        if viewer is not None and viewer.is_authenticated
+        else set()
+    )
+    viewer_colleague_map = _get_colleague_status_map(viewer, all_ids)
+
+    def _serialize_list(ordered_ids: list[int]) -> list[dict]:
+        items: list[dict] = []
+        for uid in ordered_ids:
+            u = users_by_id.get(uid)
+            if u is None:
+                continue
+            items.append(
+                serialize_public_creator(
+                    u,
+                    following_ids=viewer_following_ids,
+                    colleague_status_map=viewer_colleague_map,
+                    request=request,
+                )
+            )
+        return items
+
+    return {
+        "followers": _serialize_list(follower_ids),
+        "following": _serialize_list(following_ids),
+        "colleagues": _serialize_list(colleague_ids),
+    }
+
+
+class MeNetworkView(APIView):
+    """List current user's followers, following, and mutual colleagues."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(
+            _build_network_payload(request.user, request.user, request),
+            status=status.HTTP_200_OK,
+        )
+
+
+class WorkerNetworkView(APIView):
+    """List another profile's public followers, following, and colleagues."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk: int):
+        target = get_object_or_404(User, pk=pk, is_active=True, is_phone_verified=True)
+        return Response(
+            _build_network_payload(target, request.user, request),
+            status=status.HTTP_200_OK,
+        )
+
+
+class ColleagueOfferListCreateView(APIView):
+    """List and send specialized job referrals / collaboration offers between colleagues."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = (
+            ColleagueCollaborationOffer.objects.filter(
+                Q(sender=request.user) | Q(recipient=request.user)
+            )
+            .select_related(
+                "sender",
+                "sender__profile",
+                "recipient",
+                "recipient__profile",
+                "job_request",
+                "job_request__category",
+            )
+            .order_by("-created_at", "-id")
+        )
+        items = list(qs)
+        incoming_pending_count = sum(
+            1
+            for item in items
+            if item.recipient_id == request.user.id
+            and item.status == ColleagueCollaborationOffer.Status.PENDING
+        )
+        return Response(
+            {
+                "pending_count": incoming_pending_count,
+                "results": ColleagueCollaborationOfferSerializer(
+                    items, many=True, context={"request": request}
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def post(self, request):
+        recipient_id_raw = request.data.get("recipient_id")
+        try:
+            recipient_id = int(recipient_id_raw)
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "شناسه همکار نامعتبر است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if recipient_id == request.user.id:
+            return Response(
+                {"detail": "امکان ارسال پیشنهاد برای خودتان وجود ندارد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        recipient = get_object_or_404(
+            User, pk=recipient_id, is_active=True, is_phone_verified=True
+        )
+        colleague_ids = _get_colleague_ids(request.user)
+        if recipient.id not in colleague_ids:
+            return Response(
+                {"detail": "ارسال پیشنهاد کاری یا همکاری فقط بین همکاران تاییدشده امکان‌پذیر است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        offer_type = (
+            request.data.get("offer_type")
+            or ColleagueCollaborationOffer.OfferType.TEAM_COLLABORATION
+        ).strip()
+        if offer_type not in ColleagueCollaborationOffer.OfferType.values:
+            return Response(
+                {"detail": "نوع پیشنهاد نامعتبر است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        job_request = None
+        job_request_id = request.data.get("job_request_id")
+        if job_request_id not in (None, "", "null"):
+            try:
+                job_id = int(job_request_id)
+            except (TypeError, ValueError):
+                return Response(
+                    {"detail": "شناسه درخواست کار نامعتبر است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            job_request = get_object_or_404(
+                JobRequest.objects.select_related("category"), pk=job_id
+            )
+
+        title = (request.data.get("title") or "").strip()
+        if not title and job_request is not None:
+            title = f"{job_request.category.name} (#{job_request.id})"
+        if not title:
+            return Response(
+                {"detail": "عنوان پیشنهاد همکاری یا معرفی کار الزامی است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        message = (request.data.get("message") or "").strip()
+
+        offer = ColleagueCollaborationOffer.objects.create(
+            sender=request.user,
+            recipient=recipient,
+            offer_type=offer_type,
+            job_request=job_request,
+            title=title[:160],
+            message=message,
+        )
+        return Response(
+            ColleagueCollaborationOfferSerializer(
+                offer, context={"request": request}
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class RespondColleagueOfferView(APIView):
+    """Accept or reject a specialized collaboration offer from a colleague."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        decision = (request.data.get("decision") or "").strip().lower()
+        if decision not in {"approve", "reject"}:
+            return Response(
+                {"detail": "مقدار decision باید approve یا reject باشد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            offer = get_object_or_404(
+                ColleagueCollaborationOffer.objects.select_for_update().select_related(
+                    "sender",
+                    "sender__profile",
+                    "recipient",
+                    "recipient__profile",
+                ),
+                pk=pk,
+                recipient=request.user,
+            )
+            if offer.status != ColleagueCollaborationOffer.Status.PENDING:
+                return Response(
+                    {"detail": "به این پیشنهاد قبلاً پاسخ داده شده است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            offer.status = (
+                ColleagueCollaborationOffer.Status.ACCEPTED
+                if decision == "approve"
+                else ColleagueCollaborationOffer.Status.REJECTED
+            )
+            offer.responded_at = timezone.now()
+            offer.save(update_fields=["status", "responded_at"])
+
+        return Response(
+            ColleagueCollaborationOfferSerializer(
+                offer, context={"request": request}
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+
 class HomeFeedView(APIView):
     """Instagram-style home feed: stories, followed posts, related products & micro-tasks."""
 
@@ -874,13 +1111,7 @@ class HomeFeedView(APIView):
             .prefetch_related("worker_profile__skills__parent")
             .order_by("-id")[:24]
         )
-        stories = [
-            serialize_public_creator(
-                creator, following_ids=following_ids, request=request
-            )
-            for creator in followed_creators_qs
-        ]
-
+        followed_list = list(followed_creators_qs)
         suggested_qs = (
             User.objects.filter(is_active=True, is_phone_verified=True)
             .exclude(id=request.user.id)
@@ -895,11 +1126,29 @@ class HomeFeedView(APIView):
             .distinct()
             .order_by("-id")[:12]
         )
+        suggested_list = list(suggested_qs)
+        colleague_status_map = _get_colleague_status_map(
+            request.user,
+            [u.id for u in suggested_list] + [u.id for u in followed_list],
+        )
+        stories = [
+            serialize_public_creator(
+                creator,
+                following_ids=following_ids,
+                colleague_status_map=colleague_status_map,
+                request=request,
+            )
+            for creator in followed_list
+        ]
+
         suggested_creators = [
             serialize_public_creator(
-                creator, following_ids=following_ids, request=request
+                creator,
+                following_ids=following_ids,
+                colleague_status_map=colleague_status_map,
+                request=request,
             )
-            for creator in suggested_qs
+            for creator in suggested_list
         ]
 
         followed_posts_qs = (
@@ -1123,11 +1372,18 @@ class UnifiedExploreView(APIView):
                     | Q(profile__bio__icontains=q)
                     | Q(worker_profile__skills__name__icontains=q)
                 ).distinct()
+            creator_list = list(qs[:limit])
+            creator_colleague_map = _get_colleague_status_map(
+                request.user, [u.id for u in creator_list]
+            )
             creators = [
                 serialize_public_creator(
-                    creator, following_ids=following_ids, request=request
+                    creator,
+                    following_ids=following_ids,
+                    colleague_status_map=creator_colleague_map,
+                    request=request,
                 )
-                for creator in qs[:limit]
+                for creator in creator_list
             ]
 
         return Response(
