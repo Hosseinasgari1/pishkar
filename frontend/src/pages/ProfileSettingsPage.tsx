@@ -9,7 +9,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  Eye,
   FileCheck2,
   GraduationCap,
   LogOut,
@@ -493,7 +492,6 @@ export function ProfileSettingsPage() {
     'کاربر پیشکار';
 
   const memberSinceText = formatMemberSince(profile?.member_since);
-  const targetUserId = profile?.id ?? user?.id;
   const isPhoneVerified = Boolean(profile?.is_phone_verified ?? user?.is_phone_verified);
   const credentials = profile?.credentials || [];
 
@@ -621,21 +619,6 @@ export function ProfileSettingsPage() {
                   </span>
                   <ChevronLeft size={17} className="settings-menu-chevron" />
                 </button>
-
-                {targetUserId && (
-                  <Link to={`/workers/${targetUserId}`} className="settings-menu-row">
-                    <span className="settings-menu-row-main">
-                      <span className="settings-menu-icon is-blue">
-                        <Eye size={17} />
-                      </span>
-                      <span>
-                        <strong>پیش‌نمایش پروفایل از دید کارفرما</strong>
-                        <small>مشاهده نمای عمومی پروفایل شما</small>
-                      </span>
-                    </span>
-                    <ChevronLeft size={17} className="settings-menu-chevron" />
-                  </Link>
-                )}
 
                 <Link to="/wallet" className="settings-menu-row">
                   <span className="settings-menu-row-main">
