@@ -22,6 +22,7 @@ interface AppShellProps {
   subtitle?: string;
   headerAction?: React.ReactNode;
   hideTopBar?: boolean;
+  hideTopBarActions?: boolean;
   hidePageHeader?: boolean;
   flush?: boolean;
   children: React.ReactNode;
@@ -32,6 +33,7 @@ export function AppShell({
   subtitle,
   headerAction,
   hideTopBar = false,
+  hideTopBarActions = false,
   hidePageHeader = false,
   flush = false,
   children,
@@ -131,33 +133,35 @@ export function AppShell({
               </div>
             </Link>
 
-            <div className="pwa-topbar-actions">
-              <Link to="/wallet" className="topbar-user-pill" title="کیف پول امانی">
-                <Wallet size={15} />
-                <span>کیف پول</span>
-              </Link>
-              <Link to="/rooms" className="topbar-user-pill" title="پیام‌ها و اتاق‌های کار">
-                <MessageSquare size={15} />
-                <span>پیام‌ها</span>
-                {unreadChatCount > 0 && (
-                  <span className="topbar-unread-badge">{unreadChatCount}</span>
+            {!hideTopBarActions && (
+              <div className="pwa-topbar-actions">
+                <Link to="/wallet" className="topbar-user-pill" title="کیف پول امانی">
+                  <Wallet size={15} />
+                  <span>کیف پول</span>
+                </Link>
+                <Link to="/rooms" className="topbar-user-pill" title="پیام‌ها و اتاق‌های کار">
+                  <MessageSquare size={15} />
+                  <span>پیام‌ها</span>
+                  {unreadChatCount > 0 && (
+                    <span className="topbar-unread-badge">{unreadChatCount}</span>
+                  )}
+                </Link>
+                {canInstall && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => void triggerInstall()}
+                  >
+                    <Download size={15} />
+                    <span>نصب اپ</span>
+                  </button>
                 )}
-              </Link>
-              {canInstall && (
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => void triggerInstall()}
-                >
-                  <Download size={15} />
-                  <span>نصب اپ</span>
-                </button>
-              )}
-              <Link to="/profile" className="topbar-user-pill" title="پروفایل کاربری">
-                <UserIcon size={15} />
-                <span>{user?.username}</span>
-              </Link>
-            </div>
+                <Link to="/profile" className="topbar-user-pill" title="پروفایل کاربری">
+                  <UserIcon size={15} />
+                  <span>{user?.username}</span>
+                </Link>
+              </div>
+            )}
           </div>
         </header>
       )}

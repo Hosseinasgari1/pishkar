@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BadgeCheck,
-  Briefcase,
   Compass,
-  Flame,
-  MapPin,
   ShoppingBag,
   Sparkles,
   UserCheck,
@@ -14,7 +11,6 @@ import { Link } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { profileApi } from '../api/profileApi';
 import {
-  ExploreJobItem,
   FeedShowcaseItem,
   HomeFeedResponse,
   PublicCreatorSummary,
@@ -88,7 +84,6 @@ export function DashboardPage() {
   const activePosts = primaryPosts.length > 0 ? primaryPosts : discoverPosts;
   const isShowingDiscover = primaryPosts.length === 0 && discoverPosts.length > 0;
   const relatedProducts = feed?.related_products ?? [];
-  const relatedJobs = feed?.related_jobs ?? [];
 
   const renderProductsCarousel = () =>
     relatedProducts.length > 0 ? (
@@ -116,47 +111,6 @@ export function DashboardPage() {
                 <strong>{product.title}</strong>
                 <span className="feed-hprod-price">{formatToman(product.price)}</span>
                 <small>{product.author.full_name}</small>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-    ) : null;
-
-  const renderJobsCarousel = () =>
-    relatedJobs.length > 0 ? (
-      <section className="feed-carousel-section" aria-label="میکروتسک‌های مرتبط">
-        <div className="feed-carousel-head">
-          <h2>
-            <Briefcase size={16} />
-            <span>میکروتسک‌های مرتبط با تخصص و سابقه شما</span>
-          </h2>
-          <Link to="/jobs/search" className="feed-carousel-link">
-            مشاهده همه
-          </Link>
-        </div>
-        <div className="feed-hscroll">
-          {relatedJobs.map((job: ExploreJobItem) => (
-            <Link
-              key={`hjob-${job.id}`}
-              to={`/jobs/explore/${job.id}`}
-              className="feed-hjob-card"
-            >
-              <div className="explore-job-badges">
-                <span className="feed-skill-pill">{job.category.name}</span>
-                {job.is_skill_match && <span className="feed-match-pill">پیشنهادی</span>}
-                {job.is_urgent && (
-                  <span className="feed-urgent-pill">
-                    <Flame size={11} /> فوری
-                  </span>
-                )}
-              </div>
-              <p className="feed-hjob-desc">{job.description}</p>
-              <div className="feed-hjob-meta">
-                <span>
-                  <MapPin size={12} /> {job.address || 'سراسر شهر'}
-                </span>
-                <strong>مشاهده و پذیرش</strong>
               </div>
             </Link>
           ))}
@@ -232,7 +186,7 @@ export function DashboardPage() {
   );
 
   return (
-    <AppShell hidePageHeader>
+    <AppShell hidePageHeader hideTopBarActions>
       <div className="feed-shell">
         {error && <div className="alert-error">{error}</div>}
 
@@ -309,7 +263,6 @@ export function DashboardPage() {
             {activePosts.length === 0 && (
               <>
                 {renderProductsCarousel()}
-                {renderJobsCarousel()}
                 <div className="feed-empty-card">
                   <Compass size={28} />
                   <strong>هنوز پستی در فید شما نیست</strong>
@@ -325,7 +278,6 @@ export function DashboardPage() {
               <div key={`slot-${post.id}`} className="feed-slot">
                 {renderPostCard(post)}
                 {idx === 0 && renderProductsCarousel()}
-                {(idx === 1 || (activePosts.length === 1 && idx === 0)) && renderJobsCarousel()}
               </div>
             ))}
           </div>
