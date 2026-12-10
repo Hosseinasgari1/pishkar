@@ -340,3 +340,46 @@ class UserFollow(models.Model):
 
     def __str__(self) -> str:
         return f"UserFollow({self.follower_id} -> {self.following_id})"
+
+
+class ColleagueConnection(models.Model):
+    """Mutual specialized colleague connection for work offers and team collaboration."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار تایید"
+        ACCEPTED = "accepted", "همکار"
+        REJECTED = "rejected", "رد شده"
+
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="colleague_requests_sent",
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="colleague_requests_received",
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    responded_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requester", "recipient"],
+                name="unique_colleague_pair",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(requester=models.F("recipient")),
+                name="prevent_self_colleague",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"ColleagueConnection({self.requester_id} <-> {self.recipient_id}, {self.status})"

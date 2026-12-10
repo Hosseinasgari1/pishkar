@@ -18,6 +18,7 @@ from apps.jobs.serializers import ExploreJobSerializer
 from apps.jobs.services.matching import match_open_requests_for_worker
 from apps.jobs.views import _worker_skill_context
 from apps.profiles.models import (
+    ColleagueConnection,
     EmployerProfile,
     PortfolioItem,
     Profile,
@@ -28,6 +29,7 @@ from apps.profiles.models import (
     WorkerSkillSetting,
 )
 from apps.profiles.serializers import (
+    IncomingColleagueRequestSerializer,
     IncomingEndorsementSerializer,
     IncomingWorkCaseConfirmationSerializer,
     MePatchSerializer,
@@ -40,6 +42,8 @@ from apps.profiles.serializers import (
     WorkerCredentialSerializer,
     WorkerSkillSettingSerializer,
     WorkerSkillSettingUpsertSerializer,
+    _get_colleague_ids,
+    _get_colleague_relation,
     build_profile_payload,
     build_public_worker_payload,
     serialize_feed_showcase_item,
@@ -693,6 +697,156 @@ class WorkerFollowView(APIView):
                 "is_following": False,
                 "followers_count": UserFollow.objects.filter(following=target).count(),
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+class WorkerColleagueView(APIView):
+    """Send/accept or remove a specialized colleague connection with another member."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        if request.user.id == pk:
+            return Response(
+                {"detail": "امکان ثبت درخواست همکاری برای خودتان وجود ندارد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target = get_object_or_404(User, pk=pk, is_active=True, is_phone_verified=True)
+
+        with transaction.atomic():
+            # If the target already sent us a pending colleague request, accept it mutually!
+            reverse_pending = (
+                ColleagueConnection.objects.select_for_update()
+                .filter(
+                    requester=target,
+                    recipient=request.user,
+                    status=ColleagueConnection.Status.PENDING,
+                )
+                .first()
+            )
+            if reverse_pending is not None:
+                reverse_pending.status = ColleagueConnection.Status.ACCEPTED
+                reverse_pending.responded_at = timezone.now()
+                reverse_pending.save(update_fields=["status", "responded_at"])
+            else:
+                already_accepted = ColleagueConnection.objects.filter(
+                    status=ColleagueConnection.Status.ACCEPTED
+                ).filter(
+                    Q(requester=request.user, recipient=target)
+                    | Q(requester=target, recipient=request.user)
+                ).exists()
+                if not already_accepted:
+                    conn, created = ColleagueConnection.objects.get_or_create(
+                        requester=request.user,
+                        recipient=target,
+                        defaults={"status": ColleagueConnection.Status.PENDING},
+                    )
+                    if not created and conn.status == ColleagueConnection.Status.REJECTED:
+                        conn.status = ColleagueConnection.Status.PENDING
+                        conn.responded_at = None
+                        conn.save(update_fields=["status", "responded_at"])
+
+        colleague_status, colleague_request_id = _get_colleague_relation(request.user, target)
+        return Response(
+            {
+                "colleague_status": colleague_status,
+                "colleague_request_id": colleague_request_id,
+                "colleagues_count": len(_get_colleague_ids(target)),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, pk: int):
+        target = get_object_or_404(User, pk=pk, is_active=True, is_phone_verified=True)
+        ColleagueConnection.objects.filter(
+            Q(
+                requester=request.user,
+                recipient=target,
+                status__in=[
+                    ColleagueConnection.Status.PENDING,
+                    ColleagueConnection.Status.ACCEPTED,
+                ],
+            )
+            | Q(
+                requester=target,
+                recipient=request.user,
+                status=ColleagueConnection.Status.ACCEPTED,
+            )
+        ).delete()
+        return Response(
+            {
+                "colleague_status": "none",
+                "colleague_request_id": None,
+                "colleagues_count": len(_get_colleague_ids(target)),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class IncomingColleagueRequestListView(APIView):
+    """List specialized colleague requests sent to the current member."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = (
+            ColleagueConnection.objects.filter(recipient=request.user)
+            .select_related("requester", "requester__profile", "requester__worker_profile")
+            .prefetch_related("requester__worker_profile__skills")
+            .order_by("-created_at", "-id")
+        )
+        items = list(qs)
+        pending_count = sum(
+            1 for item in items if item.status == ColleagueConnection.Status.PENDING
+        )
+        return Response(
+            {
+                "pending_count": pending_count,
+                "results": IncomingColleagueRequestSerializer(
+                    items, many=True, context={"request": request}
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RespondColleagueRequestView(APIView):
+    """Accept or reject an incoming colleague connection request."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        decision = (request.data.get("decision") or "").strip().lower()
+        if decision not in {"approve", "reject"}:
+            return Response(
+                {"detail": "مقدار decision باید approve یا reject باشد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            conn = get_object_or_404(
+                ColleagueConnection.objects.select_for_update().select_related(
+                    "requester", "requester__profile", "requester__worker_profile"
+                ),
+                pk=pk,
+                recipient=request.user,
+            )
+            if conn.status != ColleagueConnection.Status.PENDING:
+                return Response(
+                    {"detail": "به این درخواست همکاری قبلاً پاسخ داده شده است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            conn.status = (
+                ColleagueConnection.Status.ACCEPTED
+                if decision == "approve"
+                else ColleagueConnection.Status.REJECTED
+            )
+            conn.responded_at = timezone.now()
+            conn.save(update_fields=["status", "responded_at"])
+
+        return Response(
+            IncomingColleagueRequestSerializer(conn, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
 

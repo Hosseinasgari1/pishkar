@@ -134,6 +134,8 @@ export function ProfilePage() {
         skillsTree={skillsTree}
         portfolioItems={profile?.portfolio_items || []}
         credentials={profile?.credentials || []}
+        followersCount={profile?.followers_count || 0}
+        colleaguesCount={profile?.colleagues_count || 0}
         loadError={loadError}
         initialContentTab={resolveInitialTab(requestedTab)}
         onBack={() => navigate(-1)}

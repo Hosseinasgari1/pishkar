@@ -252,6 +252,25 @@ export interface IncomingEndorsementListResponse {
   results: IncomingEndorsementRequest[];
 }
 
+export type ColleagueStatus = 'none' | 'pending_outgoing' | 'pending_incoming' | 'accepted';
+
+export interface IncomingColleagueRequest {
+  id: number;
+  requester_id: number;
+  requester_name: string;
+  requester_username: string;
+  requester_avatar: string | null;
+  status: 'pending' | 'accepted' | 'rejected';
+  status_label: string;
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface IncomingColleagueListResponse {
+  pending_count: number;
+  results: IncomingColleagueRequest[];
+}
+
 export interface ProfileStats {
   completed_jobs_count: number;
   portfolio_count: number;
@@ -279,6 +298,7 @@ export interface ProfilePayload {
   worker_completed: boolean;
   followers_count?: number;
   following_count?: number;
+  colleagues_count?: number;
   worker_profile?: WorkerProfileData;
   employer_profile?: EmployerProfileData;
   portfolio_items: PortfolioItem[];
@@ -301,6 +321,9 @@ export interface PublicWorkerProfile {
   followers_count: number;
   following_count: number;
   is_following: boolean;
+  colleagues_count: number;
+  colleague_status: ColleagueStatus;
+  colleague_request_id: number | null;
   worker_profile: WorkerProfileData;
   portfolio_items: PortfolioItem[];
   credentials: WorkerCredential[];

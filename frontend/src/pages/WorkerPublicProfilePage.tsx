@@ -22,6 +22,7 @@ export function WorkerPublicProfilePage() {
   const [skillsTree, setSkillsTree] = useState<SkillCategoryTree[]>([]);
   const [loading, setLoading] = useState(true);
   const [followBusy, setFollowBusy] = useState(false);
+  const [colleagueBusy, setColleagueBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,6 +79,31 @@ export function WorkerPublicProfilePage() {
       setError(extractApiErrorMessage(err, 'تغییر وضعیت دنبال‌کردن ناموفق بود.'));
     } finally {
       setFollowBusy(false);
+    }
+  };
+
+  const handleColleagueAction = async () => {
+    if (!worker || colleagueBusy) return;
+    try {
+      setColleagueBusy(true);
+      const res =
+        worker.colleague_status === 'none' || worker.colleague_status === 'pending_incoming'
+          ? await profileApi.sendColleagueRequest(worker.id)
+          : await profileApi.removeColleague(worker.id);
+      setWorker((prev) =>
+        prev
+          ? {
+              ...prev,
+              colleague_status: res.colleague_status,
+              colleague_request_id: res.colleague_request_id,
+              colleagues_count: res.colleagues_count,
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'تغییر وضعیت همکاری ناموفق بود.'));
+    } finally {
+      setColleagueBusy(false);
     }
   };
 
@@ -150,9 +176,14 @@ export function WorkerPublicProfilePage() {
         skillsTree={skillsTree}
         portfolioItems={worker.portfolio_items || []}
         credentials={worker.credentials || []}
+        followersCount={worker.followers_count || 0}
+        colleaguesCount={worker.colleagues_count || 0}
         isFollowing={worker.is_following}
         followBusy={followBusy}
         onToggleFollow={handleToggleFollow}
+        colleagueStatus={worker.colleague_status}
+        colleagueBusy={colleagueBusy}
+        onColleagueAction={handleColleagueAction}
         onOrderWork={handleOrderWork}
         publicContextBanner={contextBanner}
         onBack={handleBack}

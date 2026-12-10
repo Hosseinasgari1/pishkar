@@ -52,7 +52,7 @@ export function AppShell({
 
     async function refreshBadges() {
       try {
-        const [inbox, list, unread, verifications, workCases] = await Promise.all([
+        const [inbox, list, unread, verifications, workCases, colleagueReqs] = await Promise.all([
           jobsApi.getInvites(),
           jobsApi.listRequests(),
           chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
@@ -60,6 +60,7 @@ export function AppShell({
           profileApi
             .getIncomingWorkCaseConfirmations()
             .catch(() => ({ pending_count: 0, results: [] })),
+          profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
         ]);
         if (!active) return;
         setWorkerPendingCount(inbox.pending_count);
@@ -68,7 +69,9 @@ export function AppShell({
         );
         setUnreadChatCount(unread.unread_count);
         setVerificationPendingCount(
-          (verifications.pending_count || 0) + (workCases.pending_count || 0)
+          (verifications.pending_count || 0) +
+            (workCases.pending_count || 0) +
+            (colleagueReqs.pending_count || 0)
         );
       } catch {
         // Silent fallback on transient network issues

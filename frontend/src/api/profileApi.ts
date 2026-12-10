@@ -1,8 +1,11 @@
 import { apiClient } from './client';
 import {
+  ColleagueStatus,
   ExploreTab,
   GeoLocation,
   HomeFeedResponse,
+  IncomingColleagueListResponse,
+  IncomingColleagueRequest,
   IncomingEndorsementListResponse,
   IncomingEndorsementRequest,
   IncomingWorkCaseConfirmation,
@@ -234,6 +237,48 @@ export const profileApi = {
       : await apiClient.delete<{ is_following: boolean; followers_count: number }>(
           `/profiles/workers/${workerId}/follow/`
         );
+    return data;
+  },
+
+  async sendColleagueRequest(workerId: number): Promise<{
+    colleague_status: ColleagueStatus;
+    colleague_request_id: number | null;
+    colleagues_count: number;
+  }> {
+    const { data } = await apiClient.post<{
+      colleague_status: ColleagueStatus;
+      colleague_request_id: number | null;
+      colleagues_count: number;
+    }>(`/profiles/workers/${workerId}/colleague/`);
+    return data;
+  },
+
+  async removeColleague(workerId: number): Promise<{
+    colleague_status: ColleagueStatus;
+    colleague_request_id: number | null;
+    colleagues_count: number;
+  }> {
+    const { data } = await apiClient.delete<{
+      colleague_status: ColleagueStatus;
+      colleague_request_id: number | null;
+      colleagues_count: number;
+    }>(`/profiles/workers/${workerId}/colleague/`);
+    return data;
+  },
+
+  async getColleagueRequests(): Promise<IncomingColleagueListResponse> {
+    const { data } = await apiClient.get<IncomingColleagueListResponse>('/me/colleague-requests/');
+    return data;
+  },
+
+  async respondColleagueRequest(
+    id: number,
+    decision: 'approve' | 'reject'
+  ): Promise<IncomingColleagueRequest> {
+    const { data } = await apiClient.post<IncomingColleagueRequest>(
+      `/me/colleague-requests/${id}/respond/`,
+      { decision }
+    );
     return data;
   },
 

@@ -859,3 +859,88 @@ class MeAndProfileTests(APITestCase):
                 )
                 self.assertEqual(approve_res.status_code, status.HTTP_200_OK)
                 self.assertEqual(approve_res.data["employer_confirmation_status"], "verified")
+
+    def test_two_tier_follow_and_colleague_relationship_workflow(self):
+        alice = User.objects.create_user(
+            username="alice_net",
+            phone="09121110001",
+            password="StrongPassword!123",
+            first_name="آلیس",
+            last_name="محمدی",
+            is_active=True,
+            is_phone_verified=True,
+        )
+        bob = User.objects.create_user(
+            username="bob_net",
+            phone="09121110002",
+            password="StrongPassword!123",
+            first_name="بابک",
+            last_name="رضایی",
+            is_active=True,
+            is_phone_verified=True,
+        )
+
+        follow_url = reverse("worker-follow", args=[bob.id])
+        colleague_url = reverse("worker-colleague", args=[bob.id])
+        public_bob_url = reverse("worker-public-profile", args=[bob.id])
+        inbox_url = reverse("me-colleague-requests")
+
+        # 1. Public follow (tier 1) does not make them colleagues
+        self._authenticate(alice)
+        follow_res = self.client.post(follow_url)
+        self.assertEqual(follow_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(follow_res.data["is_following"])
+        self.assertEqual(follow_res.data["followers_count"], 1)
+
+        bob_prof = self.client.get(public_bob_url)
+        self.assertEqual(bob_prof.status_code, status.HTTP_200_OK)
+        self.assertTrue(bob_prof.data["is_following"])
+        self.assertEqual(bob_prof.data["followers_count"], 1)
+        self.assertEqual(bob_prof.data["colleague_status"], "none")
+        self.assertEqual(bob_prof.data["colleagues_count"], 0)
+
+        # 2. Colleague request (tier 2) sends specialized invitation
+        req_res = self.client.post(colleague_url)
+        self.assertEqual(req_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(req_res.data["colleague_status"], "pending_outgoing")
+        self.assertIsNotNone(req_res.data["colleague_request_id"])
+        self.assertEqual(req_res.data["colleagues_count"], 0)
+        req_id = req_res.data["colleague_request_id"]
+
+        # Bob sees pending incoming colleague request and Alice sees pending_incoming when viewing Bob? No, Bob views Alice:
+        self._authenticate(bob)
+        alice_prof = self.client.get(reverse("worker-public-profile", args=[alice.id]))
+        self.assertEqual(alice_prof.status_code, status.HTTP_200_OK)
+        self.assertEqual(alice_prof.data["colleague_status"], "pending_incoming")
+        self.assertEqual(alice_prof.data["colleague_request_id"], req_id)
+
+        inbox = self.client.get(inbox_url)
+        self.assertEqual(inbox.status_code, status.HTTP_200_OK)
+        self.assertEqual(inbox.data["pending_count"], 1)
+        self.assertEqual(inbox.data["results"][0]["id"], req_id)
+        self.assertEqual(inbox.data["results"][0]["requester_id"], alice.id)
+
+        # Bob accepts colleague request
+        accept_res = self.client.post(
+            reverse("me-colleague-request-respond", args=[req_id]),
+            {"decision": "approve"},
+            format="json",
+        )
+        self.assertEqual(accept_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(accept_res.data["status"], "accepted")
+
+        # Both now see colleagues_count == 1 and accepted status
+        self._authenticate(alice)
+        bob_prof_after = self.client.get(public_bob_url)
+        self.assertEqual(bob_prof_after.data["colleague_status"], "accepted")
+        self.assertEqual(bob_prof_after.data["colleagues_count"], 1)
+
+        me_alice = self.client.get(reverse("me-profile"))
+        self.assertEqual(me_alice.status_code, status.HTTP_200_OK)
+        self.assertEqual(me_alice.data["colleagues_count"], 1)
+
+        # Removing colleague resets to none
+        del_res = self.client.delete(colleague_url)
+        self.assertEqual(del_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(del_res.data["colleague_status"], "none")
+        self.assertEqual(del_res.data["colleagues_count"], 0)

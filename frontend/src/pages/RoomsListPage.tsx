@@ -9,6 +9,7 @@ import {
   PlusCircle,
   Search,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -19,6 +20,7 @@ import { jobsApi } from '../api/jobsApi';
 import { profileApi } from '../api/profileApi';
 import {
   EmployerJobRequest,
+  IncomingColleagueRequest,
   IncomingEndorsementRequest,
   IncomingWorkCaseConfirmation,
   WorkerInboxResponse,
@@ -117,26 +119,31 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
     IncomingWorkCaseConfirmation[]
   >([]);
   const [respondingWorkCaseId, setRespondingWorkCaseId] = useState<number | null>(null);
+  const [colleagueRequests, setColleagueRequests] = useState<IncomingColleagueRequest[]>([]);
+  const [respondingColleagueId, setRespondingColleagueId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
-      const [roomsData, reqsData, inboxData, verifData, workCaseData] = await Promise.all([
-        chatApi.listRooms(),
-        jobsApi.listRequests(),
-        jobsApi.getInvites(),
-        profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
-        profileApi
-          .getIncomingWorkCaseConfirmations()
-          .catch(() => ({ pending_count: 0, results: [] })),
-      ]);
+      const [roomsData, reqsData, inboxData, verifData, workCaseData, colleagueData] =
+        await Promise.all([
+          chatApi.listRooms(),
+          jobsApi.listRequests(),
+          jobsApi.getInvites(),
+          profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
+          profileApi
+            .getIncomingWorkCaseConfirmations()
+            .catch(() => ({ pending_count: 0, results: [] })),
+          profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
+        ]);
       setRooms(roomsData);
       setRequests(reqsData);
       setInbox(inboxData);
       setVerifications(verifData.results || []);
       setWorkCaseConfirmations(workCaseData.results || []);
+      setColleagueRequests(colleagueData.results || []);
       setError(null);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'دریافت اطلاعات پیام‌رسان با خطا مواجه شد.'));
@@ -144,6 +151,19 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       setIsLoading(false);
     }
   }, []);
+
+  const handleRespondColleague = async (id: number, decision: 'approve' | 'reject') => {
+    setRespondingColleagueId(id);
+    setError(null);
+    try {
+      const updated = await profileApi.respondColleagueRequest(id, decision);
+      setColleagueRequests((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'ثبت پاسخ درخواست همکاری ناموفق بود.'));
+    } finally {
+      setRespondingColleagueId(null);
+    }
+  };
 
   const handleRespondWorkCase = async (id: number, decision: 'approve' | 'reject') => {
     setRespondingWorkCaseId(id);
@@ -310,12 +330,17 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
         .length,
     [workCaseConfirmations]
   );
+  const pendingColleaguesCount = useMemo(
+    () => colleagueRequests.filter((item) => item.status === 'pending').length,
+    [colleagueRequests]
+  );
   const unreadChatsTotal = useMemo(
     () =>
       rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0) +
       pendingVerificationsCount +
-      pendingWorkCasesCount,
-    [rooms, pendingVerificationsCount, pendingWorkCasesCount]
+      pendingWorkCasesCount +
+      pendingColleaguesCount,
+    [rooms, pendingVerificationsCount, pendingWorkCasesCount, pendingColleaguesCount]
   );
   const requestsAttentionCount = useMemo(
     () => requests.filter((r) => r.status === 'searching' && r.accepted_count > 0).length,
@@ -575,7 +600,8 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       ) : activeTab === 'chats' ? (
         filteredRooms.length === 0 &&
         verifications.length === 0 &&
-        workCaseConfirmations.length === 0 ? (
+        workCaseConfirmations.length === 0 &&
+        colleagueRequests.length === 0 ? (
           <div className="panel-card" style={{ textAlign: 'center', padding: '2.5rem 1.2rem' }}>
             <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
               <MessageSquare size={24} />
@@ -598,6 +624,82 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
           </div>
         ) : (
           <div className="form-stack">
+            {colleagueRequests.length > 0 && (
+              <section className="verification-inbox-section">
+                <div className="verification-inbox-heading">
+                  <Users size={17} />
+                  <span>درخواست‌های همکاری</span>
+                  {pendingColleaguesCount > 0 && (
+                    <span className="pill pill-info">
+                      {pendingColleaguesCount.toLocaleString('fa-IR')} در انتظار تایید
+                    </span>
+                  )}
+                </div>
+                <div className="list-stack">
+                  {colleagueRequests.map((req) => (
+                    <div key={req.id} className="verification-inbox-card">
+                      <div className="verification-inbox-top">
+                        <Link to={`/workers/${req.requester_id}`} className="room-avatar-box">
+                          {req.requester_avatar ? (
+                            <img src={req.requester_avatar} alt={req.requester_name} />
+                          ) : (
+                            <UserIcon size={20} />
+                          )}
+                        </Link>
+                        <div className="verification-inbox-info">
+                          <div className="verification-inbox-title">
+                            <Link to={`/workers/${req.requester_id}`}>
+                              <strong>{req.requester_name}</strong>
+                            </Link>
+                            {req.requester_username && (
+                              <span className="verification-inbox-handle">
+                                @{req.requester_username}
+                              </span>
+                            )}
+                          </div>
+                          <p className="verification-inbox-desc">
+                            درخواست ایجاد ارتباط <strong>همکاری</strong> برای تبادل پیشنهادات
+                            کاری مرتبط و پروژه‌های مشترک ارسال کرده است.
+                          </p>
+                        </div>
+                      </div>
+                      {req.status === 'pending' ? (
+                        <div className="verification-inbox-actions">
+                          <button
+                            type="button"
+                            className="btn-primary btn-sm"
+                            disabled={respondingColleagueId === req.id}
+                            onClick={() => void handleRespondColleague(req.id, 'approve')}
+                          >
+                            {respondingColleagueId === req.id
+                              ? 'در حال ثبت...'
+                              : 'پذیرش همکاری'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={respondingColleagueId === req.id}
+                            onClick={() => void handleRespondColleague(req.id, 'reject')}
+                          >
+                            رد درخواست
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="verification-inbox-actions">
+                          <span
+                            className={`pill ${
+                              req.status === 'accepted' ? 'pill-success' : 'pill-danger'
+                            }`}
+                          >
+                            {req.status_label}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             {verifications.length > 0 && (
               <section className="verification-inbox-section">
                 <div className="verification-inbox-heading">
@@ -732,11 +834,10 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
                       ) : (
                         <div className="verification-inbox-actions">
                           <span
-                            className={`pill ${
-                              wc.employer_confirmation_status === 'verified'
-                                ? 'pill-success'
-                                : 'pill-danger'
-                            }`}
+                            className={`pill ${wc.employer_confirmation_status === 'verified'
+                              ? 'pill-success'
+                              : 'pill-danger'
+                              }`}
                           >
                             {wc.employer_confirmation_status === 'verified'
                               ? 'تایید شد'

@@ -21,10 +21,12 @@ import {
   User as UserIcon,
   UserCheck,
   UserPlus,
+  Users,
   Wrench,
   X,
 } from 'lucide-react';
 import {
+  ColleagueStatus,
   PortfolioItem,
   SkillCategoryChild,
   SkillCategoryTree,
@@ -44,9 +46,14 @@ export interface WorkerShowcaseProps {
   skillsTree?: SkillCategoryTree[];
   portfolioItems: PortfolioItem[];
   credentials: WorkerCredential[];
+  followersCount?: number;
+  colleaguesCount?: number;
   isFollowing?: boolean;
   followBusy?: boolean;
   onToggleFollow?: () => void;
+  colleagueStatus?: ColleagueStatus;
+  colleagueBusy?: boolean;
+  onColleagueAction?: () => void;
   onOrderWork?: () => void;
   loadError?: string | null;
   publicContextBanner?: React.ReactNode;
@@ -153,9 +160,14 @@ export function WorkerShowcase({
   skillsTree = [],
   portfolioItems,
   credentials,
+  followersCount = 0,
+  colleaguesCount = 0,
   isFollowing,
   followBusy,
   onToggleFollow,
+  colleagueStatus = 'none',
+  colleagueBusy,
+  onColleagueAction,
   onOrderWork,
   loadError,
   publicContextBanner,
@@ -287,7 +299,7 @@ export function WorkerShowcase({
           ) : (
             <span className="showcase-public-badge">
               <Sparkles size={14} />
-              <span>ویترین نیروی کار</span>
+              <span>پروفایل تخصصی</span>
             </span>
           )}
         </div>
@@ -329,9 +341,38 @@ export function WorkerShowcase({
                   className={isFollowing ? 'showcase-ghost-pill-btn' : 'profile-edit-pill-btn'}
                   onClick={onToggleFollow}
                   disabled={followBusy}
+                  title="با دنبال کردن، محتواهای جدید این پروفایل در دسترس شما قرار می‌گیرد"
                 >
                   {isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
                   <span>{followBusy ? '...' : isFollowing ? 'دنبال شده' : 'دنبال کردن'}</span>
+                </button>
+              )}
+              {onColleagueAction && (
+                <button
+                  type="button"
+                  className={
+                    colleagueStatus === 'accepted'
+                      ? 'profile-colleague-pill-btn is-accepted'
+                      : colleagueStatus === 'pending_incoming'
+                        ? 'profile-colleague-pill-btn is-incoming'
+                        : 'profile-colleague-pill-btn'
+                  }
+                  onClick={onColleagueAction}
+                  disabled={colleagueBusy}
+                  title="ارتباط تخصصی همکار برای پیشنهادات همکاری در کارها و پروژه‌های مشترک"
+                >
+                  <Users size={14} />
+                  <span>
+                    {colleagueBusy
+                      ? '...'
+                      : colleagueStatus === 'accepted'
+                        ? 'همکار'
+                        : colleagueStatus === 'pending_outgoing'
+                          ? 'درخواست همکاری ارسال شد'
+                          : colleagueStatus === 'pending_incoming'
+                            ? 'پذیرش همکاری'
+                            : 'همکاری'}
+                  </span>
                 </button>
               )}
               <button type="button" className="showcase-ghost-pill-btn" onClick={onBack}>
@@ -348,6 +389,13 @@ export function WorkerShowcase({
           <div className="profile-name-row">
             <h1 className="profile-display-name">{displayName}</h1>
             <AvailabilityWifiIcon available={workerCompleted} />
+          </div>
+          <div className="profile-network-meta">
+            <span>{followersCount.toLocaleString('fa-IR')} دنبال‌کننده</span>
+            <span className="profile-network-dot" aria-hidden="true">
+              •
+            </span>
+            <span>{colleaguesCount.toLocaleString('fa-IR')} همکار</span>
           </div>
         </div>
 

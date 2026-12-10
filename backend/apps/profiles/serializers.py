@@ -1,10 +1,12 @@
 from decimal import Decimal, InvalidOperation
 
+from django.db.models import Q
 from rest_framework import serializers
 
 from apps.accounts.models import User
 from apps.common.utils import normalize_iranian_legal_id, normalize_iranian_national_code
 from apps.profiles.models import (
+    ColleagueConnection,
     EmployerProfile,
     PortfolioItem,
     Profile,
@@ -946,6 +948,85 @@ def _build_showcase_shared_data(user: User, request=None) -> dict:
     }
 
 
+def _get_colleague_ids(user: User) -> set[int]:
+    rows = ColleagueConnection.objects.filter(
+        status=ColleagueConnection.Status.ACCEPTED
+    ).filter(Q(requester=user) | Q(recipient=user)).values_list("requester_id", "recipient_id")
+    ids: set[int] = set()
+    for req_id, rec_id in rows:
+        ids.add(rec_id if req_id == user.id else req_id)
+    return ids
+
+
+def _get_colleague_relation(viewer: User | None, target: User) -> tuple[str, int | None]:
+    if viewer is None or not viewer.is_authenticated or viewer.id == target.id:
+        return "none", None
+
+    conns = list(
+        ColleagueConnection.objects.filter(
+            Q(requester=viewer, recipient=target) | Q(requester=target, recipient=viewer)
+        ).order_by("-created_at", "-id")
+    )
+    accepted = next((c for c in conns if c.status == ColleagueConnection.Status.ACCEPTED), None)
+    if accepted is not None:
+        return "accepted", accepted.id
+    pending = next((c for c in conns if c.status == ColleagueConnection.Status.PENDING), None)
+    if pending is not None:
+        if pending.requester_id == viewer.id:
+            return "pending_outgoing", pending.id
+        return "pending_incoming", pending.id
+    return "none", None
+
+
+class IncomingColleagueRequestSerializer(serializers.ModelSerializer):
+    requester_id = serializers.IntegerField(source="requester.id", read_only=True)
+    requester_name = serializers.SerializerMethodField()
+    requester_username = serializers.CharField(source="requester.username", read_only=True)
+    requester_avatar = serializers.SerializerMethodField()
+    requester_headline = serializers.SerializerMethodField()
+    requester_skills = serializers.SerializerMethodField()
+    status_label = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ColleagueConnection
+        fields = (
+            "id",
+            "requester_id",
+            "requester_name",
+            "requester_username",
+            "requester_avatar",
+            "requester_headline",
+            "requester_skills",
+            "status",
+            "status_label",
+            "created_at",
+            "responded_at",
+        )
+
+    def get_requester_name(self, obj: ColleagueConnection) -> str:
+        profile = getattr(obj.requester, "profile", None)
+        return profile.full_name if profile and profile.full_name else obj.requester.username
+
+    def get_requester_avatar(self, obj: ColleagueConnection) -> str | None:
+        profile = getattr(obj.requester, "profile", None)
+        if not profile or not profile.avatar:
+            return None
+        return _abs_media_url(profile.avatar, self.context.get("request"))
+
+    def get_requester_headline(self, obj: ColleagueConnection) -> str:
+        profile = getattr(obj.requester, "profile", None)
+        return profile.headline if profile else ""
+
+    def get_requester_skills(self, obj: ColleagueConnection) -> list[dict]:
+        wp = getattr(obj.requester, "worker_profile", None)
+        if wp is None:
+            return []
+        return [{"id": s.id, "name": s.name} for s in wp.skills.all()[:4]]
+
+    def get_status_label(self, obj: ColleagueConnection) -> str:
+        return obj.get_status_display()
+
+
 def build_profile_payload(user: User, request=None) -> dict:
     """Build unified response dictionary for GET/PATCH /api/me/profile/ with both roles."""
     shared = _build_showcase_shared_data(user, request=request)
@@ -961,6 +1042,7 @@ def build_profile_payload(user: User, request=None) -> dict:
     employer_profile, _ = EmployerProfile.objects.get_or_create(user=user)
     followers_count = UserFollow.objects.filter(following=user).count()
     following_count = UserFollow.objects.filter(follower=user).count()
+    colleagues_count = len(_get_colleague_ids(user))
 
     return {
         "id": user.id,
@@ -981,6 +1063,7 @@ def build_profile_payload(user: User, request=None) -> dict:
         "worker_completed": shared["worker_completed"],
         "followers_count": followers_count,
         "following_count": following_count,
+        "colleagues_count": colleagues_count,
         "worker_profile": {
             "skill_ids": shared["skill_ids"],
             "skills": shared["skills"],
@@ -1000,18 +1083,23 @@ def build_profile_payload(user: User, request=None) -> dict:
 
 
 def build_public_worker_payload(worker: User, request=None) -> dict:
-    """Build public/employer-facing worker showcase payload without private contact/PII."""
+    """Build public/member-facing profile showcase payload without private contact/PII."""
     shared = _build_showcase_shared_data(worker, request=request)
     profile: Profile = shared["profile"]
     worker_profile: WorkerProfile = shared["worker_profile"]
     followers_count = UserFollow.objects.filter(following=worker).count()
     following_count = UserFollow.objects.filter(follower=worker).count()
+    colleagues_count = len(_get_colleague_ids(worker))
     is_following = False
     if request is not None and request.user.is_authenticated and request.user.id != worker.id:
         is_following = UserFollow.objects.filter(
             follower=request.user,
             following=worker,
         ).exists()
+    colleague_status, colleague_request_id = _get_colleague_relation(
+        getattr(request, "user", None),
+        worker,
+    )
 
     return {
         "id": worker.id,
@@ -1027,7 +1115,10 @@ def build_public_worker_payload(worker: User, request=None) -> dict:
         "worker_completed": shared["worker_completed"],
         "followers_count": followers_count,
         "following_count": following_count,
+        "colleagues_count": colleagues_count,
         "is_following": is_following,
+        "colleague_status": colleague_status,
+        "colleague_request_id": colleague_request_id,
         "worker_profile": {
             "skill_ids": shared["skill_ids"],
             "skills": shared["skills"],
