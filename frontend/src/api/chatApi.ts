@@ -2,6 +2,11 @@ import { apiClient } from './client';
 import {
   ChatMessage,
   ChatMessagesPage,
+  SocialChannelDetail,
+  SocialChannelSummary,
+  SocialMessageItem,
+  VirtualCompanyInvitation,
+  VirtualCompanyInvitationListResponse,
   WorkRoomDetail,
   WorkRoomSummary,
   WorkshopDetail,
@@ -74,6 +79,99 @@ export const chatApi = {
 
   async getUnreadCount(): Promise<{ unread_count: number }> {
     const { data } = await apiClient.get<{ unread_count: number }>('/me/unread-count/');
+    return data;
+  },
+
+  async listSocialChannels(): Promise<SocialChannelSummary[]> {
+    const { data } = await apiClient.get<SocialChannelSummary[]>('/messenger/channels/');
+    return data;
+  },
+
+  async startDirectChat(targetUserId: number): Promise<SocialChannelDetail> {
+    const { data } = await apiClient.post<SocialChannelDetail>('/messenger/direct/', {
+      target_user_id: targetUserId,
+    });
+    return data;
+  },
+
+  async createGroupChannel(input: {
+    title: string;
+    description?: string;
+    member_ids: number[];
+  }): Promise<SocialChannelDetail> {
+    const { data } = await apiClient.post<SocialChannelDetail>('/messenger/groups/', input);
+    return data;
+  },
+
+  async createVirtualCompany(input: {
+    title: string;
+    description?: string;
+    skill_category_id: number;
+    member_ids: number[];
+  }): Promise<SocialChannelDetail> {
+    const { data } = await apiClient.post<SocialChannelDetail>('/messenger/companies/', input);
+    return data;
+  },
+
+  async listVirtualCompanyInvitations(): Promise<VirtualCompanyInvitationListResponse> {
+    const { data } = await apiClient.get<VirtualCompanyInvitationListResponse>(
+      '/messenger/invitations/'
+    );
+    return data;
+  },
+
+  async respondVirtualCompanyInvitation(
+    id: number,
+    decision: 'approve' | 'reject'
+  ): Promise<VirtualCompanyInvitation> {
+    const { data } = await apiClient.post<VirtualCompanyInvitation>(
+      `/messenger/invitations/${id}/respond/`,
+      { decision }
+    );
+    return data;
+  },
+
+  async getSocialChannelDetail(channelId: number): Promise<SocialChannelDetail> {
+    const { data } = await apiClient.get<SocialChannelDetail>(`/messenger/channels/${channelId}/`);
+    return data;
+  },
+
+  async inviteToSocialChannel(
+    channelId: number,
+    memberIds: number[]
+  ): Promise<SocialChannelDetail> {
+    const { data } = await apiClient.post<SocialChannelDetail>(
+      `/messenger/channels/${channelId}/invite/`,
+      { member_ids: memberIds }
+    );
+    return data;
+  },
+
+  async getSocialMessages(channelId: number): Promise<{ results: SocialMessageItem[] }> {
+    const { data } = await apiClient.get<{ results: SocialMessageItem[] }>(
+      `/messenger/channels/${channelId}/messages/`
+    );
+    return data;
+  },
+
+  async sendSocialMessage(channelId: number, body: string): Promise<SocialMessageItem> {
+    const { data } = await apiClient.post<SocialMessageItem>(
+      `/messenger/channels/${channelId}/messages/`,
+      { body }
+    );
+    return data;
+  },
+
+  async markSocialRead(channelId: number): Promise<{
+    channel_id: number;
+    last_read_message_id: number;
+    total_unread_count: number;
+  }> {
+    const { data } = await apiClient.post<{
+      channel_id: number;
+      last_read_message_id: number;
+      total_unread_count: number;
+    }>(`/messenger/channels/${channelId}/read/`);
     return data;
   },
 };

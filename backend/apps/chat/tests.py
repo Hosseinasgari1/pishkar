@@ -17,7 +17,12 @@ from rest_framework_simplejwt.tokens import AccessToken
 from apps.accounts.models import User
 from apps.chat.models import Message, RoomMember, Workshop, WorkRoom
 from apps.jobs.models import JobInvite, JobRequest
-from apps.profiles.models import Profile, SkillCategory, WorkerProfile
+from apps.profiles.models import (
+    ColleagueConnection,
+    Profile,
+    SkillCategory,
+    WorkerProfile,
+)
 from config.asgi import application
 
 
@@ -445,3 +450,116 @@ class ChatWebSocketTests(TransactionTestCase):
         )
         self.assertEqual(rest_res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Message.objects.filter(room=self.room).count(), 2)
+
+
+class SocialMessengerTests(APITestCase):
+    fixtures = ["skill_categories.json"]
+
+    def setUp(self):
+        cache.clear()
+        self.skill = SkillCategory.objects.get(pk=19)
+        self.alice = _create_verified_user("soc_alice", "09128880001", User.Role.WORKER, skill=self.skill)
+        self.bob = _create_verified_user("soc_bob", "09128880002", User.Role.WORKER, skill=self.skill)
+        self.stranger = _create_verified_user("soc_stranger", "09128880003", User.Role.WORKER, skill=self.skill)
+
+        ColleagueConnection.objects.create(
+            requester=self.alice,
+            recipient=self.bob,
+            status=ColleagueConnection.Status.ACCEPTED,
+        )
+
+    def _auth(self, user: User):
+        self.client.force_authenticate(user=user)
+
+    def test_direct_group_and_virtual_company_strict_confirmation_workflow(self):
+        self._auth(self.alice)
+
+        # Stranger (non-colleague) cannot be added directly from contacts
+        bad_direct = self.client.post(
+            reverse("messenger-direct-start"),
+            {"target_user_id": self.stranger.id},
+            format="json",
+        )
+        self.assertEqual(bad_direct.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 1. Direct chat with colleague succeeds and is idempotent
+        direct_1 = self.client.post(
+            reverse("messenger-direct-start"),
+            {"target_user_id": self.bob.id},
+            format="json",
+        )
+        self.assertEqual(direct_1.status_code, status.HTTP_201_CREATED)
+        direct_id = direct_1.data["id"]
+
+        direct_2 = self.client.post(
+            reverse("messenger-direct-start"),
+            {"target_user_id": self.bob.id},
+            format="json",
+        )
+        self.assertEqual(direct_2.status_code, status.HTTP_200_OK)
+        self.assertEqual(direct_2.data["id"], direct_id)
+
+        # 2. Group chat adds colleague immediately (ACTIVE)
+        grp_res = self.client.post(
+            reverse("messenger-group-create"),
+            {"title": "گروه طراحی", "member_ids": [self.bob.id]},
+            format="json",
+        )
+        self.assertEqual(grp_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(grp_res.data["members_count"], 2)
+        group_id = grp_res.data["id"]
+
+        self._auth(self.bob)
+        bob_channels = self.client.get(reverse("messenger-channel-list"))
+        self.assertEqual(bob_channels.status_code, status.HTTP_200_OK)
+        self.assertIn(group_id, [c["id"] for c in bob_channels.data])
+
+        # 3. Virtual company requires skill_category_id and holds member as INVITED until approved
+        self._auth(self.alice)
+        missing_skill = self.client.post(
+            reverse("messenger-company-create"),
+            {"title": "شرکت مجازی نوآوران", "member_ids": [self.bob.id]},
+            format="json",
+        )
+        self.assertEqual(missing_skill.status_code, status.HTTP_400_BAD_REQUEST)
+
+        comp_res = self.client.post(
+            reverse("messenger-company-create"),
+            {
+                "title": "شرکت مجازی نوآوران",
+                "skill_category_id": self.skill.id,
+                "member_ids": [self.bob.id],
+            },
+            format="json",
+        )
+        self.assertEqual(comp_res.status_code, status.HTTP_201_CREATED)
+        comp_id = comp_res.data["id"]
+        self.assertEqual(comp_res.data["skill_category"]["id"], self.skill.id)
+        self.assertEqual(comp_res.data["members_count"], 1)
+        self.assertEqual(comp_res.data["pending_invites_count"], 1)
+
+        # Bob cannot read company messages before accepting invite
+        self._auth(self.bob)
+        blocked = self.client.get(reverse("messenger-channel-messages", args=[comp_id]))
+        self.assertEqual(blocked.status_code, status.HTTP_403_FORBIDDEN)
+
+        invites = self.client.get(reverse("messenger-invitation-list"))
+        self.assertEqual(invites.status_code, status.HTTP_200_OK)
+        self.assertEqual(invites.data["pending_count"], 1)
+        inv_id = invites.data["results"][0]["id"]
+
+        # Bob accepts strict virtual company invite and can then send messages inside it
+        acc = self.client.post(
+            reverse("messenger-invitation-respond", args=[inv_id]),
+            {"decision": "approve"},
+            format="json",
+        )
+        self.assertEqual(acc.status_code, status.HTTP_200_OK)
+        self.assertEqual(acc.data["status"], "active")
+
+        send_res = self.client.post(
+            reverse("messenger-channel-messages", args=[comp_id]),
+            {"body": "سلام همکاران شرکت مجازی!"},
+            format="json",
+        )
+        self.assertEqual(send_res.status_code, status.HTTP_201_CREATED)

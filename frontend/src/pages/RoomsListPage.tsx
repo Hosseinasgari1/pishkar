@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
   Briefcase,
+  Building2,
   ChevronLeft,
   ClipboardList,
   Layers,
   MessageSquare,
-  PlusCircle,
+  Plus,
   Search,
   User as UserIcon,
   Users,
@@ -24,11 +25,14 @@ import {
   IncomingColleagueRequest,
   IncomingEndorsementRequest,
   IncomingWorkCaseConfirmation,
+  SocialChannelSummary,
+  VirtualCompanyInvitation,
   WorkerInboxResponse,
   WorkerInvite,
   WorkRoomSummary,
 } from '../api/types';
 import { AppShell } from '../components/AppShell';
+import { MessengerComposeView } from '../components/MessengerComposeView';
 import {
   getWorkModeLabel,
   INVITE_STATUS_META,
@@ -124,6 +128,10 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
   const [respondingColleagueId, setRespondingColleagueId] = useState<number | null>(null);
   const [colleagueOffers, setColleagueOffers] = useState<ColleagueCollaborationOffer[]>([]);
   const [respondingOfferId, setRespondingOfferId] = useState<number | null>(null);
+  const [socialChannels, setSocialChannels] = useState<SocialChannelSummary[]>([]);
+  const [companyInvites, setCompanyInvites] = useState<VirtualCompanyInvitation[]>([]);
+  const [respondingCompanyId, setRespondingCompanyId] = useState<number | null>(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState(false);
@@ -138,6 +146,8 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
         workCaseData,
         colleagueData,
         offersData,
+        channelsData,
+        companyInvitesData,
       ] = await Promise.all([
         chatApi.listRooms(),
         jobsApi.listRequests(),
@@ -148,6 +158,10 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
           .catch(() => ({ pending_count: 0, results: [] })),
         profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
         profileApi.getColleagueOffers().catch(() => ({ pending_count: 0, results: [] })),
+        chatApi.listSocialChannels().catch(() => []),
+        chatApi
+          .listVirtualCompanyInvitations()
+          .catch(() => ({ pending_count: 0, results: [] })),
       ]);
       setRooms(roomsData);
       setRequests(reqsData);
@@ -156,6 +170,8 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       setWorkCaseConfirmations(workCaseData.results || []);
       setColleagueRequests(colleagueData.results || []);
       setColleagueOffers(offersData.results || []);
+      setSocialChannels(channelsData || []);
+      setCompanyInvites(companyInvitesData.results || []);
       setError(null);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'دریافت اطلاعات پیام‌رسان با خطا مواجه شد.'));
@@ -163,6 +179,22 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       setIsLoading(false);
     }
   }, []);
+
+  const handleRespondCompanyInvite = async (id: number, decision: 'approve' | 'reject') => {
+    setRespondingCompanyId(id);
+    setError(null);
+    try {
+      const updated = await chatApi.respondVirtualCompanyInvitation(id, decision);
+      setCompanyInvites((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      if (decision === 'approve') {
+        void loadAll();
+      }
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'ثبت پاسخ دعوت‌نامه شرکت مجازی ناموفق بود.'));
+    } finally {
+      setRespondingCompanyId(null);
+    }
+  };
 
   const handleRespondOffer = async (id: number, decision: 'approve' | 'reject') => {
     setRespondingOfferId(id);
@@ -366,19 +398,41 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
       ).length,
     [colleagueOffers]
   );
+  const pendingCompanyInvitesCount = useMemo(
+    () => companyInvites.filter((item) => item.status === 'invited').length,
+    [companyInvites]
+  );
+  const filteredSocialChannels = useMemo(() => {
+    if (!normalizedQuery) return socialChannels;
+    return socialChannels.filter((ch) => {
+      const text = [
+        ch.title,
+        ch.skill_category?.name || '',
+        ch.last_message?.body || '',
+        ch.channel_type_label,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return text.includes(normalizedQuery);
+    });
+  }, [socialChannels, normalizedQuery]);
   const unreadChatsTotal = useMemo(
     () =>
       rooms.reduce((sum, r) => sum + (r.unread_count || 0), 0) +
+      socialChannels.reduce((sum, ch) => sum + (ch.unread_count || 0), 0) +
       pendingVerificationsCount +
       pendingWorkCasesCount +
       pendingColleaguesCount +
-      pendingColleagueOffersCount,
+      pendingColleagueOffersCount +
+      pendingCompanyInvitesCount,
     [
       rooms,
+      socialChannels,
       pendingVerificationsCount,
       pendingWorkCasesCount,
       pendingColleaguesCount,
       pendingColleagueOffersCount,
+      pendingCompanyInvitesCount,
     ]
   );
   const requestsAttentionCount = useMemo(
@@ -532,59 +586,120 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
     );
   };
 
-  return (
-    <AppShell
-      title="پیام‌رسان"
-      subtitle="گفتگوها، درخواست‌های کار و کارهای دریافتی در یک جا"
-      headerAction={
-        <Link to="/requests/new" className="btn-primary btn-sm">
-          <PlusCircle size={15} />
-          <span>ثبت کار</span>
-        </Link>
-      }
-    >
-      {/* Instagram-style Search */}
-      <div className="explore-search-bar" style={{ marginBottom: '0.65rem' }}>
-        <Search size={17} className="explore-search-icon" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="جستجو در گفتگوها، درخواست‌ها و کارهای دریافتی..."
-          className="explore-search-input"
-          aria-label="جستجو در پیام‌رسان"
-        />
-        {query && (
-          <button
-            type="button"
-            className="explore-search-clear"
-            onClick={() => setQuery('')}
-            aria-label="پاک کردن جستجو"
-          >
-            <X size={14} />
-          </button>
-        )}
-      </div>
+  const renderSocialChannelCard = (ch: SocialChannelSummary) => {
+    const unread = ch.unread_count > 0;
+    const subTag =
+      ch.channel_type === 'company'
+        ? `شرکت مجازی • ${ch.skill_category?.name || 'تخصصی'} • ${ch.members_count.toLocaleString('fa-IR')} عضو`
+        : ch.channel_type === 'group'
+          ? `گروه همکاران • ${ch.members_count.toLocaleString('fa-IR')} عضو`
+          : 'گفتگوی مستقیم همکار';
+    const preview = ch.last_message?.body
+      ? ch.last_message.body
+      : 'گفتگو آماده ارسال پیام است.';
 
-      {/* Instagram Direct-style Underline Tabs */}
-      <div className="messenger-tabs-bar" role="tablist" aria-label="سربرگ‌های پیام‌رسان">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'chats'}
-          className={`messenger-tab-btn ${activeTab === 'chats' ? 'is-active' : ''}`}
-          onClick={() => switchTab('chats')}
+    return (
+      <Link key={`social-${ch.id}`} to={`/messenger/${ch.id}`} className="room-list-card">
+        <div
+          className={`room-avatar-box ${
+            ch.channel_type === 'company'
+              ? 'room-avatar-box--company'
+              : ch.channel_type === 'group'
+                ? 'room-avatar-box--group'
+                : ''
+          }`}
         >
-          <MessageSquare size={15} />
-          <span>گفتگوها</span>
-          {unreadChatsTotal > 0 ? (
-            <span className="messenger-tab-badge is-alert">
-              {unreadChatsTotal.toLocaleString('fa-IR')}
-            </span>
+          {ch.channel_type === 'company' ? (
+            <Building2 size={21} />
+          ) : ch.channel_type === 'group' ? (
+            <Users size={21} />
+          ) : ch.counterpart?.avatar ? (
+            <img src={ch.counterpart.avatar} alt={ch.title} />
           ) : (
-            <span className="messenger-tab-count">{rooms.length.toLocaleString('fa-IR')}</span>
+            <UserIcon size={21} />
           )}
-        </button>
+          {unread && (
+            <span className="room-unread-dot">{ch.unread_count.toLocaleString('fa-IR')}</span>
+          )}
+        </div>
+
+        <div className="room-list-main">
+          <div className="room-list-top">
+            <div className="room-list-name-row">
+              <strong>{ch.title}</strong>
+              {ch.channel_type === 'company' && (
+                <span className="pill pill-info">شرکت مجازی</span>
+              )}
+              {ch.channel_type === 'group' && <span className="pill pill-success">گروه</span>}
+            </div>
+            <span className="room-list-time">
+              {formatMessageTime(ch.last_message?.created_at || ch.last_message_at || ch.created_at)}
+            </span>
+          </div>
+
+          <div className="room-list-job-line">
+            <span>{subTag}</span>
+          </div>
+
+          <div className="room-list-bottom">
+            <p className="room-list-preview">{preview}</p>
+            <ChevronLeft size={16} className="room-list-arrow" />
+          </div>
+        </div>
+      </Link>
+    );
+  };
+
+  return (
+    <AppShell hideTopBar hidePageHeader>
+      {composeOpen ? (
+        <MessengerComposeView onClose={() => setComposeOpen(false)} />
+      ) : (
+        <>
+          {/* Fullscreen Messenger Search */}
+          <div className="explore-search-bar" style={{ marginBottom: '0.65rem' }}>
+            <Search size={17} className="explore-search-icon" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="جستجو در گفتگوها، درخواست‌ها و کارهای دریافتی..."
+              className="explore-search-input"
+              aria-label="جستجو در پیام‌رسان"
+            />
+            {query && (
+              <button
+                type="button"
+                className="explore-search-clear"
+                onClick={() => setQuery('')}
+                aria-label="پاک کردن جستجو"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* Instagram Direct-style Underline Tabs */}
+          <div className="messenger-tabs-bar" role="tablist" aria-label="سربرگ‌های پیام‌رسان">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'chats'}
+              className={`messenger-tab-btn ${activeTab === 'chats' ? 'is-active' : ''}`}
+              onClick={() => switchTab('chats')}
+            >
+              <MessageSquare size={15} />
+              <span>گفتگوها</span>
+              {unreadChatsTotal > 0 ? (
+                <span className="messenger-tab-badge is-alert">
+                  {unreadChatsTotal.toLocaleString('fa-IR')}
+                </span>
+              ) : (
+                <span className="messenger-tab-count">
+                  {(rooms.length + socialChannels.length).toLocaleString('fa-IR')}
+                </span>
+              )}
+            </button>
 
         <button
           type="button"
@@ -638,10 +753,12 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
         </div>
       ) : activeTab === 'chats' ? (
         filteredRooms.length === 0 &&
+        filteredSocialChannels.length === 0 &&
         verifications.length === 0 &&
         workCaseConfirmations.length === 0 &&
         colleagueRequests.length === 0 &&
-        colleagueOffers.length === 0 ? (
+        colleagueOffers.length === 0 &&
+        companyInvites.length === 0 ? (
           <div className="panel-card" style={{ textAlign: 'center', padding: '2.5rem 1.2rem' }}>
             <div className="profile-empty-icon" style={{ margin: '0 auto 0.75rem' }}>
               <MessageSquare size={24} />
@@ -650,20 +767,95 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
               {normalizedQuery ? 'گفتگویی با این جستجو پیدا نشد' : 'هنوز گفتگویی باز نشده است'}
             </h2>
             <p style={{ margin: '0 0 1rem', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-              پس از انتخاب و تایید درخواست کار، اتاق گفتگو و هماهنگی به‌صورت خودکار اینجا ساخته
-              می‌شود.
+              با همکاران خود گفتگوی مستقیم، گروه یا شرکت مجازی بسازید یا پس از تایید کار گفتگو را ادامه دهید.
             </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <Link to="/requests/new" className="btn-primary btn-sm">
-                ثبت درخواست کار
-              </Link>
-              <Link to="/jobs/search" className="btn-secondary btn-sm">
-                جستجوی کار
-              </Link>
-            </div>
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              onClick={() => setComposeOpen(true)}
+            >
+              <Plus size={15} />
+              <span>افزودن گفتگو</span>
+            </button>
           </div>
         ) : (
           <div className="form-stack">
+            {companyInvites.length > 0 && (
+              <section className="verification-inbox-section">
+                <div className="verification-inbox-heading">
+                  <Building2 size={17} />
+                  <span>دعوت‌نامه‌های شرکت مجازی</span>
+                  {pendingCompanyInvitesCount > 0 && (
+                    <span className="pill pill-info">
+                      {pendingCompanyInvitesCount.toLocaleString('fa-IR')} در انتظار تایید
+                    </span>
+                  )}
+                </div>
+                <div className="list-stack">
+                  {companyInvites.map((inv) => (
+                    <div key={inv.id} className="verification-inbox-card">
+                      <div className="verification-inbox-top">
+                        <div className="room-avatar-box room-avatar-box--company">
+                          <Building2 size={20} />
+                        </div>
+                        <div className="verification-inbox-info">
+                          <div className="verification-inbox-title">
+                            <strong>{inv.title}</strong>
+                            {inv.skill_category && (
+                              <span className="pill pill-info">{inv.skill_category.name}</span>
+                            )}
+                          </div>
+                          <p className="verification-inbox-desc">
+                            <strong>{inv.inviter_name}</strong> شما را به عضویت در این شرکت مجازی دعوت کرده است.
+                            {inv.description ? ` (${inv.description})` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      {inv.status === 'invited' ? (
+                        <div className="verification-inbox-actions">
+                          <button
+                            type="button"
+                            className="btn-primary btn-sm"
+                            disabled={respondingCompanyId === inv.id}
+                            onClick={() => void handleRespondCompanyInvite(inv.id, 'approve')}
+                          >
+                            {respondingCompanyId === inv.id
+                              ? 'در حال ثبت...'
+                              : 'تایید و عضویت در شرکت مجازی'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            disabled={respondingCompanyId === inv.id}
+                            onClick={() => void handleRespondCompanyInvite(inv.id, 'reject')}
+                          >
+                            رد دعوت
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="verification-inbox-actions">
+                          <span
+                            className={`pill ${
+                              inv.status === 'active' ? 'pill-success' : 'pill-danger'
+                            }`}
+                          >
+                            {inv.status_label}
+                          </span>
+                          {inv.status === 'active' && (
+                            <Link to={`/messenger/${inv.channel_id}`} className="btn-secondary btn-sm">
+                              ورود به گفتگو
+                            </Link>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            {filteredSocialChannels.length > 0 && (
+              <div className="list-stack">{filteredSocialChannels.map(renderSocialChannelCard)}</div>
+            )}
             {colleagueOffers.length > 0 && (
               <section className="verification-inbox-section">
                 <div className="verification-inbox-heading">
@@ -1070,6 +1262,18 @@ export function RoomsListPage({ defaultTab = 'chats' }: { defaultTab?: Messenger
           ) : (
             <div className="list-stack">{filteredInvites.map(renderInviteChatCard)}</div>
           )}
+        </>
+      )}
+
+          <button
+            type="button"
+            className="messenger-compose-fab"
+            onClick={() => setComposeOpen(true)}
+            aria-label="افزودن گفتگو"
+            title="افزودن گفتگو"
+          >
+            <Plus size={24} />
+          </button>
         </>
       )}
     </AppShell>

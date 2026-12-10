@@ -595,6 +595,75 @@ export interface ChatParticipant {
   role_in_room: 'employer' | 'worker';
 }
 
+export type SocialChannelType = 'direct' | 'group' | 'company';
+
+export interface SocialMessageItem {
+  id: number;
+  channel_id: number;
+  sender_id: number | null;
+  sender_name: string | null;
+  sender_avatar: string | null;
+  kind: 'text' | 'system';
+  body: string;
+  created_at: string;
+}
+
+export interface SocialChannelMemberItem {
+  membership_id: number;
+  id: number;
+  full_name: string;
+  headline: string;
+  city: string;
+  avatar: string | null;
+  is_verified: boolean;
+  role: 'owner' | 'member';
+  status: 'active' | 'invited' | 'declined';
+}
+
+export interface SocialChannelSummary {
+  id: number;
+  channel_type: SocialChannelType;
+  channel_type_label: string;
+  title: string;
+  description: string;
+  creator_id: number;
+  skill_category: { id: number; name: string; parent_name: string | null } | null;
+  counterpart: ChatParticipant | null;
+  members_count: number;
+  pending_invites_count: number;
+  my_role: 'owner' | 'member';
+  unread_count: number;
+  last_message: SocialMessageItem | null;
+  last_message_at: string | null;
+  created_at: string;
+}
+
+export interface SocialChannelDetail extends SocialChannelSummary {
+  members: SocialChannelMemberItem[];
+  pending_members: SocialChannelMemberItem[];
+}
+
+export interface VirtualCompanyInvitation {
+  id: number;
+  channel_id: number;
+  channel_type: SocialChannelType;
+  title: string;
+  description: string;
+  skill_category: { id: number; name: string; parent_name: string | null } | null;
+  inviter_id: number;
+  inviter_name: string;
+  inviter_avatar: string | null;
+  status: 'active' | 'invited' | 'declined';
+  status_label: string;
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface VirtualCompanyInvitationListResponse {
+  pending_count: number;
+  results: VirtualCompanyInvitation[];
+}
+
 export interface ChatMessage {
   id: number;
   room_id: number;

@@ -3,7 +3,14 @@ from django.core import signing
 from django.urls import reverse
 from rest_framework import serializers
 
-from apps.chat.models import Message, Workshop, WorkRoom
+from apps.chat.models import (
+    Message,
+    SocialChannel,
+    SocialChannelMember,
+    SocialMessage,
+    Workshop,
+    WorkRoom,
+)
 from apps.jobs.serializers import JobMediaSerializer
 
 
@@ -249,4 +256,149 @@ def serialize_workshop_detail(
         "workers_needed": req.workers_needed,
         "created_at": workshop.created_at.isoformat(),
         "rooms": rooms_payload,
+    }
+
+
+def serialize_social_message(msg: SocialMessage, *, request=None) -> dict:
+    sender_name = None
+    sender_avatar = None
+    if msg.sender_id is not None and msg.sender is not None:
+        sender_profile = getattr(msg.sender, "profile", None)
+        sender_name = (
+            sender_profile.full_name
+            if sender_profile and sender_profile.full_name
+            else msg.sender.username
+        )
+        if sender_profile and sender_profile.avatar:
+            sender_avatar = (
+                request.build_absolute_uri(sender_profile.avatar.url)
+                if request
+                else sender_profile.avatar.url
+            )
+    return {
+        "id": msg.id,
+        "channel_id": msg.channel_id,
+        "sender_id": msg.sender_id,
+        "sender_name": sender_name,
+        "sender_avatar": sender_avatar,
+        "kind": msg.kind,
+        "body": msg.body,
+        "created_at": msg.created_at.isoformat(),
+    }
+
+
+def serialize_social_channel_summary(
+    channel: SocialChannel,
+    *,
+    viewer_id: int,
+    unread_count: int = 0,
+    last_message: SocialMessage | None = None,
+    request=None,
+) -> dict:
+    members = list(channel.members.all())
+    active_members = [m for m in members if m.status == SocialChannelMember.Status.ACTIVE]
+    invited_members = [m for m in members if m.status == SocialChannelMember.Status.INVITED]
+    viewer_membership = next((m for m in members if m.user_id == viewer_id), None)
+
+    counterpart = None
+    display_title = channel.title
+    if channel.channel_type == SocialChannel.ChannelType.DIRECT:
+        other_member = next((m for m in active_members if m.user_id != viewer_id), None)
+        if other_member is not None:
+            counterpart = serialize_user_summary(
+                other_member.user, other_member.role, request=request
+            )
+            display_title = counterpart["full_name"]
+
+    skill_cat = None
+    if channel.skill_category is not None:
+        skill_cat = {
+            "id": channel.skill_category.id,
+            "name": channel.skill_category.name,
+            "parent_name": (
+                channel.skill_category.parent.name
+                if channel.skill_category.parent_id
+                else None
+            ),
+        }
+
+    return {
+        "id": channel.id,
+        "channel_type": channel.channel_type,
+        "channel_type_label": channel.get_channel_type_display(),
+        "title": display_title,
+        "description": channel.description,
+        "creator_id": channel.creator_id,
+        "skill_category": skill_cat,
+        "counterpart": counterpart,
+        "members_count": len(active_members),
+        "pending_invites_count": len(invited_members),
+        "my_role": viewer_membership.role if viewer_membership else "member",
+        "unread_count": unread_count,
+        "last_message": (
+            serialize_social_message(last_message, request=request)
+            if last_message is not None
+            else None
+        ),
+        "last_message_at": channel.last_message_at.isoformat() if channel.last_message_at else None,
+        "created_at": channel.created_at.isoformat(),
+    }
+
+
+def serialize_social_channel_detail(
+    channel: SocialChannel,
+    *,
+    viewer_id: int,
+    unread_count: int = 0,
+    request=None,
+) -> dict:
+    base = serialize_social_channel_summary(
+        channel,
+        viewer_id=viewer_id,
+        unread_count=unread_count,
+        request=request,
+    )
+    members_payload = []
+    pending_payload = []
+    for m in channel.members.all():
+        entry = {
+            "membership_id": m.id,
+            "status": m.status,
+            "role": m.role,
+            **serialize_user_summary(m.user, m.role, request=request),
+        }
+        if m.status == SocialChannelMember.Status.ACTIVE:
+            members_payload.append(entry)
+        elif m.status == SocialChannelMember.Status.INVITED:
+            pending_payload.append(entry)
+    base["members"] = members_payload
+    base["pending_members"] = pending_payload
+    return base
+
+
+def serialize_social_channel_invitation(member: SocialChannelMember, *, request=None) -> dict:
+    ch = member.channel
+    inviter = member.invited_by or ch.creator
+    inviter_summary = serialize_user_summary(inviter, "owner", request=request)
+    skill_cat = None
+    if ch.skill_category is not None:
+        skill_cat = {
+            "id": ch.skill_category.id,
+            "name": ch.skill_category.name,
+            "parent_name": ch.skill_category.parent.name if ch.skill_category.parent_id else None,
+        }
+    return {
+        "id": member.id,
+        "channel_id": ch.id,
+        "channel_type": ch.channel_type,
+        "title": ch.title,
+        "description": ch.description,
+        "skill_category": skill_cat,
+        "inviter_id": inviter.id,
+        "inviter_name": inviter_summary["full_name"],
+        "inviter_avatar": inviter_summary["avatar"],
+        "status": member.status,
+        "status_label": member.get_status_display(),
+        "created_at": member.created_at.isoformat(),
+        "responded_at": member.responded_at.isoformat() if member.responded_at else None,
     }

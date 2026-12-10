@@ -17,6 +17,7 @@ import { RegisterIdentityPage } from './pages/RegisterIdentityPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { RoomChatPage } from './pages/RoomChatPage';
 import { RoomsListPage } from './pages/RoomsListPage';
+import { SocialChatPage } from './pages/SocialChatPage';
 import { VerifyOtpPage } from './pages/VerifyOtpPage';
 import { WalletPage } from './pages/WalletPage';
 import { WorkerInviteDetailPage } from './pages/WorkerInviteDetailPage';
@@ -225,6 +226,14 @@ export function App() {
             element={
               <ProtectedRoute stage="authenticated">
                 <RoomChatPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/messenger/:id"
+            element={
+              <ProtectedRoute stage="authenticated">
+                <SocialChatPage />
               </ProtectedRoute>
             }
           />

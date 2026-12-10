@@ -170,3 +170,133 @@ class Message(models.Model):
 
     def __str__(self) -> str:
         return f"Message #{self.id} (room={self.room_id}, {self.kind})"
+
+
+class SocialChannel(models.Model):
+    """Social messenger channel: 1:1 colleague direct chat, colleague group, or virtual company."""
+
+    class ChannelType(models.TextChoices):
+        DIRECT = "direct", "گفتگوی دونفره"
+        GROUP = "group", "گروه"
+        COMPANY = "company", "شرکت مجازی"
+
+    channel_type = models.CharField(
+        max_length=16,
+        choices=ChannelType.choices,
+        default=ChannelType.DIRECT,
+    )
+    title = models.CharField(max_length=160, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    creator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="created_social_channels",
+    )
+    skill_category = models.ForeignKey(
+        "profiles.SkillCategory",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="virtual_companies",
+    )
+    last_message_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-last_message_at", "-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"SocialChannel #{self.id} ({self.channel_type}: {self.title or self.id})"
+
+
+class SocialChannelMember(models.Model):
+    """Membership & invitation state within a SocialChannel."""
+
+    class Role(models.TextChoices):
+        OWNER = "owner", "مدیر"
+        MEMBER = "member", "عضو"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "عضو"
+        INVITED = "invited", "در انتظار تایید"
+        DECLINED = "declined", "رد شده"
+
+    channel = models.ForeignKey(
+        SocialChannel,
+        on_delete=models.CASCADE,
+        related_name="members",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="social_memberships",
+    )
+    role = models.CharField(
+        max_length=16,
+        choices=Role.choices,
+        default=Role.MEMBER,
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+    )
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sent_channel_invitations",
+    )
+    last_read_message_id = models.BigIntegerField(default=0)
+    responded_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "user"],
+                name="unique_social_channel_member",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"SocialMember(ch={self.channel_id}, u={self.user_id}, {self.status})"
+
+
+class SocialMessage(models.Model):
+    """Chat message inside a SocialChannel."""
+
+    class Kind(models.TextChoices):
+        TEXT = "text", "متن"
+        SYSTEM = "system", "سیستمی"
+
+    channel = models.ForeignKey(
+        SocialChannel,
+        on_delete=models.CASCADE,
+        related_name="messages",
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="social_messages",
+    )
+    kind = models.CharField(
+        max_length=12,
+        choices=Kind.choices,
+        default=Kind.TEXT,
+    )
+    body = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["channel", "id"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"SocialMessage #{self.id} (ch={self.channel_id})"

@@ -52,18 +52,29 @@ export function AppShell({
 
     async function refreshBadges() {
       try {
-        const [inbox, list, unread, verifications, workCases, colleagueReqs, colleagueOffers] =
-          await Promise.all([
-            jobsApi.getInvites(),
-            jobsApi.listRequests(),
-            chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
-            profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
-            profileApi
-              .getIncomingWorkCaseConfirmations()
-              .catch(() => ({ pending_count: 0, results: [] })),
-            profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
-            profileApi.getColleagueOffers().catch(() => ({ pending_count: 0, results: [] })),
-          ]);
+        const [
+          inbox,
+          list,
+          unread,
+          verifications,
+          workCases,
+          colleagueReqs,
+          colleagueOffers,
+          companyInvites,
+        ] = await Promise.all([
+          jobsApi.getInvites(),
+          jobsApi.listRequests(),
+          chatApi.getUnreadCount().catch(() => ({ unread_count: 0 })),
+          profileApi.getIncomingVerifications().catch(() => ({ pending_count: 0, results: [] })),
+          profileApi
+            .getIncomingWorkCaseConfirmations()
+            .catch(() => ({ pending_count: 0, results: [] })),
+          profileApi.getColleagueRequests().catch(() => ({ pending_count: 0, results: [] })),
+          profileApi.getColleagueOffers().catch(() => ({ pending_count: 0, results: [] })),
+          chatApi
+            .listVirtualCompanyInvitations()
+            .catch(() => ({ pending_count: 0, results: [] })),
+        ]);
         if (!active) return;
         setWorkerPendingCount(inbox.pending_count);
         setEmployerActionCount(
@@ -74,7 +85,8 @@ export function AppShell({
           (verifications.pending_count || 0) +
             (workCases.pending_count || 0) +
             (colleagueReqs.pending_count || 0) +
-            (colleagueOffers.pending_count || 0)
+            (colleagueOffers.pending_count || 0) +
+            (companyInvites.pending_count || 0)
         );
       } catch {
         // Silent fallback on transient network issues
@@ -105,6 +117,7 @@ export function AppShell({
   const isRoomsActive =
     pathname === '/rooms' ||
     pathname.startsWith('/rooms/') ||
+    pathname.startsWith('/messenger/') ||
     pathname.startsWith('/workshops/') ||
     pathname === '/my-jobs' ||
     pathname === '/requests' ||

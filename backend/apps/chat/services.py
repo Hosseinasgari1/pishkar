@@ -9,7 +9,14 @@ from django.db import transaction
 from django.db.models import Max, Q
 
 from apps.chat.filters import mask_contact_info
-from apps.chat.models import Message, RoomMember, Workshop, WorkRoom
+from apps.chat.models import (
+    Message,
+    RoomMember,
+    SocialChannelMember,
+    SocialMessage,
+    Workshop,
+    WorkRoom,
+)
 from apps.chat.serializers import serialize_message
 from apps.jobs.models import JobRequest
 
@@ -75,19 +82,30 @@ def get_total_unread_count(user_id: int) -> int:
         "id", flat=True
     )
     room_ids = list(rooms)
-    if not room_ids:
-        return 0
-
-    read_map = dict(
-        RoomMember.objects.filter(room_id__in=room_ids, user_id=user_id).values_list(
-            "room_id", "last_read_message_id"
-        )
-    )
     total = 0
-    for rid in room_ids:
-        last_read = read_map.get(rid, 0)
+    if room_ids:
+        read_map = dict(
+            RoomMember.objects.filter(room_id__in=room_ids, user_id=user_id).values_list(
+                "room_id", "last_read_message_id"
+            )
+        )
+        for rid in room_ids:
+            last_read = read_map.get(rid, 0)
+            total += (
+                Message.objects.filter(room_id=rid, id__gt=last_read)
+                .exclude(sender_id=user_id)
+                .count()
+            )
+
+    social_memberships = list(
+        SocialChannelMember.objects.filter(
+            user_id=user_id,
+            status=SocialChannelMember.Status.ACTIVE,
+        ).values_list("channel_id", "last_read_message_id")
+    )
+    for cid, last_read in social_memberships:
         total += (
-            Message.objects.filter(room_id=rid, id__gt=last_read)
+            SocialMessage.objects.filter(channel_id=cid, id__gt=last_read)
             .exclude(sender_id=user_id)
             .count()
         )
