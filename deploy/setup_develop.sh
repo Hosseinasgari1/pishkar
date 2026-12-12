@@ -10,11 +10,24 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREVIEW_DIR="${DEVELOP_PREVIEW_DIR:-${APP_DIR}-preview}"
 PREVIEW_BRANCH="${DEVELOP_PREVIEW_BRANCH:-develop-preview}"
 MAIN_BRANCH="${DEVELOP_MAIN_BRANCH:-main}"
-SERVICE_USER="${DEVELOP_SERVICE_USER:-${SUDO_USER:-$(stat -c '%U' "$APP_DIR")}}"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "ERROR: Please run with sudo: sudo bash deploy/setup_develop.sh" >&2
   exit 1
+fi
+
+SERVICE_USER="${DEVELOP_SERVICE_USER:-}"
+if [ -z "$SERVICE_USER" ]; then
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    SERVICE_USER="$SUDO_USER"
+  else
+    AGY_CLI_DIR="$(find /home -maxdepth 3 -type d -name 'antigravity-cli' 2>/dev/null | head -n1 || true)"
+    if [ -n "$AGY_CLI_DIR" ]; then
+      SERVICE_USER="$(stat -c '%U' "$AGY_CLI_DIR")"
+    else
+      SERVICE_USER="$(stat -c '%U' "$APP_DIR")"
+    fi
+  fi
 fi
 
 echo "==> [1/7] Detecting native Antigravity CLI (agy), login home, and proxy..."
@@ -136,8 +149,8 @@ fi
 
 echo "==> [5/7] Setting permissions & sudoers for service user ($SERVICE_USER)..."
 chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" "$PREVIEW_DIR"
-chmod a+rx "$APP_DIR" "$APP_DIR/frontend" "$APP_DIR/frontend/dist" "$APP_DIR/backend" "$APP_DIR/backend/staticfiles" "$APP_DIR/backend/media" || true
-chmod a+rx "$PREVIEW_DIR" "$PREVIEW_DIR/frontend" "$PREVIEW_DIR/frontend/dist" "$PREVIEW_DIR/backend" "$PREVIEW_DIR/backend/staticfiles" "$PREVIEW_DIR/backend/media" || true
+chmod a+rx "$(dirname "$APP_DIR")" "$APP_DIR" "$APP_DIR/frontend" "$APP_DIR/frontend/dist" "$APP_DIR/backend" "$APP_DIR/backend/staticfiles" "$APP_DIR/backend/media" || true
+chmod a+rx "$(dirname "$PREVIEW_DIR")" "$PREVIEW_DIR" "$PREVIEW_DIR/frontend" "$PREVIEW_DIR/frontend/dist" "$PREVIEW_DIR/backend" "$PREVIEW_DIR/backend/staticfiles" "$PREVIEW_DIR/backend/media" || true
 
 cat > /etc/sudoers.d/pishkar-develop <<EOF
 $SERVICE_USER ALL=(root) NOPASSWD: /bin/systemctl restart pishkar-backend, /bin/systemctl restart pishkar-preview, /bin/systemctl reload nginx, /usr/bin/systemctl restart pishkar-backend, /usr/bin/systemctl restart pishkar-preview, /usr/bin/systemctl reload nginx

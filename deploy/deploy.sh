@@ -28,13 +28,20 @@ cd "$FRONTEND_DIR"
 npm ci
 VITE_API_BASE_URL=/api npm run build
 
-echo "==> [5/6] Setting permissions for Nginx & www-data service..."
+echo "==> [5/6] Setting permissions for Nginx & backend service..."
 chmod a+rx "$APP_DIR" "$BACKEND_DIR" "$FRONTEND_DIR" "$FRONTEND_DIR/dist" "$BACKEND_DIR/staticfiles" || true
-if id www-data >/dev/null 2>&1; then
+BACKEND_SVC_USER="www-data"
+if command -v systemctl >/dev/null 2>&1 && systemctl cat pishkar-backend.service >/dev/null 2>&1; then
+  DETECTED_SVC_USER="$(systemctl show -p User --value pishkar-backend 2>/dev/null || true)"
+  if [ -n "$DETECTED_SVC_USER" ]; then
+    BACKEND_SVC_USER="$DETECTED_SVC_USER"
+  fi
+fi
+if id "$BACKEND_SVC_USER" >/dev/null 2>&1; then
   if [ "$(id -u)" -eq 0 ]; then
-    chown -R www-data:www-data "$BACKEND_DIR/media" "$BACKEND_DIR/data"
+    chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "$BACKEND_DIR/media" "$BACKEND_DIR/data"
   elif command -v sudo >/dev/null 2>&1; then
-    sudo chown -R www-data:www-data "$BACKEND_DIR/media" "$BACKEND_DIR/data" || true
+    sudo chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "$BACKEND_DIR/media" "$BACKEND_DIR/data" || true
   fi
 fi
 

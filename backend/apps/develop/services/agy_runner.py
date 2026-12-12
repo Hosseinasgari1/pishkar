@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -28,6 +29,28 @@ DEFAULT_MODELS = [
 ]
 
 
+def _probe_local_proxy() -> str:
+    if os.name != "posix":
+        return ""
+    try:
+        with socket.create_connection(("127.0.0.1", 12082), timeout=0.4):
+            return "http://127.0.0.1:12082"
+    except OSError:
+        return ""
+
+
+def _detect_agy_home(current_home: Path) -> str:
+    configured = getattr(settings, "DEVELOP_AGY_HOME", "").strip()
+    if configured:
+        return configured
+    if (current_home / ".gemini" / "antigravity-cli").exists():
+        return str(current_home)
+    if os.name == "posix":
+        for match in sorted(glob.glob("/home/*/.gemini/antigravity-cli")):
+            return str(Path(match).parent.parent)
+    return ""
+
+
 def _build_agy_env() -> dict[str, str]:
     """Build environment variables for Antigravity CLI including proxy and HOME overrides."""
     env = os.environ.copy()
@@ -36,8 +59,7 @@ def _build_agy_env() -> dict[str, str]:
         or env.get("HTTPS_PROXY")
         or env.get("HTTP_PROXY")
         or env.get("ALL_PROXY")
-        or env.get("TELEGRAM_PROXY")
-        or ""
+        or _probe_local_proxy()
     ).strip()
     if proxy:
         env["HTTPS_PROXY"] = proxy
@@ -45,7 +67,7 @@ def _build_agy_env() -> dict[str, str]:
         env["https_proxy"] = proxy
         env["http_proxy"] = proxy
 
-    agy_home = getattr(settings, "DEVELOP_AGY_HOME", "").strip()
+    agy_home = _detect_agy_home(Path.home())
     if agy_home:
         env["HOME"] = agy_home
     return env

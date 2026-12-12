@@ -104,6 +104,7 @@ def get_changed_files(preview_dir: Path, main_branch: str | None = None) -> list
             "scope": classify_file_scope(path),
         }
         for path, status_code in sorted(files_map.items())
+        if not path.startswith(("backend/.venv/", "frontend/node_modules/", "frontend/dist/"))
     ]
 
 
