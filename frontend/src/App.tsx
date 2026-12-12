@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import { getNextRequiredRoute, ProtectedRoute } from './auth/ProtectedRoute';
 import { CreateProfileContentPage } from './pages/CreateProfileContentPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { DevelopPage } from './pages/DevelopPage';
 import { EmployerRequestDetailPage } from './pages/EmployerRequestDetailPage';
 import { ExploreJobDetailPage } from './pages/ExploreJobDetailPage';
 import { ExploreJobsPage } from './pages/ExploreJobsPage';
@@ -42,11 +43,21 @@ function RootRedirect() {
 }
 
 export function App() {
+  const routerBase = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '') || '/';
+
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={routerBase}>
       <AuthProvider>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
+          <Route
+            path="/develop"
+            element={
+              <ProtectedRoute stage="staff">
+                <DevelopPage />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/register"

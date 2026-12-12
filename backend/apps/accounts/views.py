@@ -56,6 +56,8 @@ def build_user_payload(user: User) -> dict:
         "username": user.username,
         "phone": user.phone,
         "is_phone_verified": user.is_phone_verified,
+        "is_staff": user.is_staff,
+        "is_superuser": user.is_superuser,
         "role": user.role,
         "person_type": profile.person_type,
         "national_code": profile.national_code,

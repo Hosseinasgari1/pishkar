@@ -1,9 +1,15 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { User } from '../api/types';
 import { useAuth } from './AuthContext';
 
-export type RouteStage = 'guest' | 'verify' | 'complete_registration' | 'profile' | 'authenticated';
+export type RouteStage =
+  | 'guest'
+  | 'verify'
+  | 'complete_registration'
+  | 'profile'
+  | 'authenticated'
+  | 'staff';
 
 export function getNextRequiredRoute(
   user: User | null,
@@ -31,6 +37,7 @@ export function ProtectedRoute({
   children: React.ReactElement;
 }) {
   const { user, isBootstrapping, pendingPhone, registrationToken } = useAuth();
+  const location = useLocation();
 
   if (isBootstrapping) {
     return (
@@ -77,11 +84,32 @@ export function ProtectedRoute({
   }
 
   if (!user) {
+    if (stage === 'staff') {
+      const next = encodeURIComponent(`${location.pathname}${location.search}`);
+      return <Navigate to={`/login?next=${next}`} replace />;
+    }
     return <Navigate to={getNextRequiredRoute(null, pendingPhone, registrationToken)} replace />;
   }
 
   if (!user.is_phone_verified) {
     return <Navigate to="/verify" replace />;
+  }
+
+  if (stage === 'staff') {
+    if (!user.is_staff && !user.is_superuser) {
+      return (
+        <div className="page-shell">
+          <div className="auth-card loading-card">
+            <h2>عدم دسترسی به بخش توسعه</h2>
+            <p>صفحه <code>/develop</code> فقط برای مدیران سیستم (staff / superuser) فعال است.</p>
+            <Link to="/dashboard" className="btn-primary">
+              بازگشت به داشبورد
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    return children;
   }
 
   if (stage === 'profile') {

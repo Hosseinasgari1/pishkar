@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { getNextRequiredRoute } from '../auth/ProtectedRoute';
@@ -16,7 +16,11 @@ interface LoginFormValues {
 export function LoginPage() {
   const { login, setPendingVerification, resendOtp } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
+
+  const rawNext = new URLSearchParams(location.search).get('next') || '';
+  const safeNext = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '';
 
   const {
     register,
@@ -33,6 +37,16 @@ export function LoginPage() {
         username: toAsciiDigits(values.username).trim(),
         password: values.password,
       });
+      if (safeNext && loggedUser.is_phone_verified) {
+        if (safeNext.startsWith('/develop') && (loggedUser.is_staff || loggedUser.is_superuser)) {
+          navigate(safeNext, { replace: true });
+          return;
+        }
+        if (!safeNext.startsWith('/develop') && loggedUser.profile_completed) {
+          navigate(safeNext, { replace: true });
+          return;
+        }
+      }
       navigate(getNextRequiredRoute(loggedUser, null, null), { replace: true });
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 403) {

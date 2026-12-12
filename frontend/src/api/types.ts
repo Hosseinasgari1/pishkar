@@ -8,6 +8,8 @@ export interface User {
   username: string;
   phone: string;
   is_phone_verified: boolean;
+  is_staff?: boolean;
+  is_superuser?: boolean;
   role: UserRole | null;
   person_type?: PersonType;
   national_code?: string | null;

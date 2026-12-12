@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "apps.jobs",
     "apps.chat",
     "apps.payments",
+    "apps.develop",
 ]
 
 MIDDLEWARE = [
@@ -124,10 +125,10 @@ TIME_ZONE = "Asia/Tehran"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "/static/"
+STATIC_URL = os.getenv("STATIC_URL", "/static/")
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-MEDIA_URL = "/media/"
+MEDIA_URL = os.getenv("MEDIA_URL", "/media/")
 MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -156,7 +157,7 @@ SIMPLE_JWT = {
 }
 
 JWT_REFRESH_COOKIE_NAME = os.getenv("JWT_REFRESH_COOKIE_NAME", "refresh_token")
-JWT_REFRESH_COOKIE_PATH = "/api/auth/"
+JWT_REFRESH_COOKIE_PATH = os.getenv("JWT_REFRESH_COOKIE_PATH", "/api/auth/")
 JWT_REFRESH_COOKIE_SAMESITE = os.getenv("JWT_REFRESH_COOKIE_SAMESITE", "Lax")
 JWT_REFRESH_COOKIE_SECURE = _env_bool("JWT_REFRESH_COOKIE_SECURE", not DEBUG)
 
@@ -215,6 +216,7 @@ FINAL_RELEASE_AUTO_HOURS = int(os.getenv("FINAL_RELEASE_AUTO_HOURS", "72"))
 MIN_WITHDRAW_AMOUNT = int(os.getenv("MIN_WITHDRAW_AMOUNT", "50000"))
 
 CORS_ALLOW_CREDENTIALS = True
+X_FRAME_OPTIONS = "SAMEORIGIN"
 CORS_ALLOWED_ORIGINS = _env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",
@@ -246,3 +248,22 @@ LOGGING = {
         },
     },
 }
+
+# /develop AI Studio & isolated preview configuration
+DEVELOP_ENABLED = _env_bool("DEVELOP_ENABLED", True)
+DEVELOP_REPO_DIR = Path(os.getenv("DEVELOP_REPO_DIR", str(PROJECT_ROOT)))
+DEVELOP_PREVIEW_DIR = Path(
+    os.getenv("DEVELOP_PREVIEW_DIR", str(PROJECT_ROOT.parent / f"{PROJECT_ROOT.name}-preview"))
+)
+DEVELOP_PREVIEW_BRANCH = os.getenv("DEVELOP_PREVIEW_BRANCH", "develop-preview")
+DEVELOP_MAIN_BRANCH = os.getenv("DEVELOP_MAIN_BRANCH", "main")
+DEVELOP_PREVIEW_PORT = int(os.getenv("DEVELOP_PREVIEW_PORT", "8001"))
+DEVELOP_PREVIEW_PUBLIC_PATH = os.getenv("DEVELOP_PREVIEW_PUBLIC_PATH", "/preview/")
+DEVELOP_AGY_BIN = os.getenv("DEVELOP_AGY_BIN", "").strip()
+DEVELOP_AGY_MODEL = os.getenv("DEVELOP_AGY_MODEL", "").strip()
+DEVELOP_AGY_TIMEOUT_SECONDS = int(os.getenv("DEVELOP_AGY_TIMEOUT_SECONDS", "600"))
+DEVELOP_MAIN_SERVICE = os.getenv("DEVELOP_MAIN_SERVICE", "pishkar-backend")
+DEVELOP_PREVIEW_SERVICE = os.getenv("DEVELOP_PREVIEW_SERVICE", "pishkar-preview")
+DEVELOP_STATE_FILE = Path(
+    os.getenv("DEVELOP_STATE_FILE", str(BASE_DIR / "data" / "develop_deploy_state.json"))
+)

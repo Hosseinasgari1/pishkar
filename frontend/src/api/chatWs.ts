@@ -9,10 +9,12 @@ export interface ReconnectingWsClient {
   isOpen: () => boolean;
 }
 
+const WS_BASE_PREFIX = (import.meta.env.VITE_WS_BASE_PREFIX || '').replace(/\/+$/, '');
+
 function buildWsUrl(path: string, token: string): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${protocol}//${window.location.host}${normalizedPath}?token=${encodeURIComponent(token)}`;
+  return `${protocol}//${window.location.host}${WS_BASE_PREFIX}${normalizedPath}?token=${encodeURIComponent(token)}`;
 }
 
 export function createReconnectingWebSocket(
