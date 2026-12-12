@@ -105,7 +105,17 @@ def _restart_preview_backend(preview_dir: Path, log_cb: Callable[[str], None] | 
                 if check_preview_health(port):
                     return True
                 time.sleep(0.5)
+            status_res = run_command(
+                ["sudo", "-n", "systemctl", "status", service_name, "--no-pager", "-n", "12"],
+                cwd=preview_dir,
+                check=False,
+                timeout=10,
+            )
+            if log_cb:
+                log_cb((status_res.stdout or status_res.stderr or "سرور پیش‌نمایش روی پورت 8001 پاسخ نداد.").strip())
             return check_preview_health(port)
+        if log_cb:
+            log_cb(f"خطای systemctl ({res.returncode}): {(res.stderr or res.stdout or '').strip()}")
 
     # Local fallback (Windows or WSL without systemd service installed yet)
     backend_dir = preview_dir / "backend"

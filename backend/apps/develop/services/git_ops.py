@@ -97,6 +97,7 @@ def get_changed_files(preview_dir: Path, main_branch: str | None = None) -> list
         if path and path not in files_map:
             files_map[path] = "A"
 
+    ignored = ("backend/.venv", "frontend/node_modules", "frontend/dist")
     return [
         {
             "path": path,
@@ -104,7 +105,7 @@ def get_changed_files(preview_dir: Path, main_branch: str | None = None) -> list
             "scope": classify_file_scope(path),
         }
         for path, status_code in sorted(files_map.items())
-        if not path.startswith(("backend/.venv/", "frontend/node_modules/", "frontend/dist/"))
+        if not any(path == prefix or path.startswith(f"{prefix}/") for prefix in ignored)
     ]
 
 

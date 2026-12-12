@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 .venv/
+.venv
+backend/.venv
 venv/
 *.egg-info/
 .pytest_cache/
@@ -22,6 +24,7 @@ backend/staticfiles/
 
 # Node / Frontend
 frontend/node_modules/
+frontend/node_modules
 frontend/dist/
 frontend/.vite/
 *.tsbuildinfo
