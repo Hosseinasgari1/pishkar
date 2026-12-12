@@ -2,8 +2,10 @@ import threading
 from pathlib import Path
 
 from django.conf import settings
+from django.http import HttpResponseRedirect
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -18,6 +20,7 @@ from apps.develop.serializers import (
 )
 from apps.develop.services.agy_runner import (
     find_agy_binary,
+    list_agy_models,
     request_cancel,
     start_prompt_execution,
 )
@@ -33,6 +36,13 @@ from apps.develop.services.git_ops import (
     get_commit_info,
     get_diff_summary,
     reset_preview_to_main,
+)
+from apps.develop.services.preview_cookie import (
+    make_preview_cookie_value,
+    make_preview_ticket,
+    sanitize_preview_target,
+    verify_preview_cookie_value,
+    verify_preview_ticket,
 )
 from apps.develop.services.preview_manager import (
     check_preview_health,
@@ -137,6 +147,7 @@ class DevelopPromptView(APIView):
                 user=request.user,
                 prompt_text=serializer.validated_data["prompt"],
                 new_session=serializer.validated_data["new_session"],
+                model_id=serializer.validated_data.get("model", ""),
             )
         except RuntimeError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
@@ -313,6 +324,100 @@ class DevelopDeployView(APIView):
         )
 
 
+def _attach_preview_cookie(response, user_id: int) -> None:
+    response.set_cookie(
+        key=settings.DEVELOP_PREVIEW_COOKIE_NAME,
+        value=make_preview_cookie_value(user_id),
+        max_age=settings.DEVELOP_PREVIEW_COOKIE_TTL,
+        httponly=True,
+        samesite="Lax",
+        path="/",
+    )
+
+
+class DevelopModelsView(APIView):
+    permission_classes = [IsDevelopStaffUser]
+
+    def get(self, request):
+        return Response(list_agy_models())
+
+
+class DevelopPreviewSessionView(APIView):
+    """Issue signed preview cookie (for iframe/XHR) and a short-lived ticket URL for new tabs."""
+
+    permission_classes = [IsDevelopStaffUser]
+
+    def post(self, request):
+        to_path = sanitize_preview_target(request.data.get("to") if isinstance(request.data, dict) else "/", "/")
+        ticket = make_preview_ticket(request.user.id)
+        preview_link = f"/api/develop/preview/?ticket={ticket}&to={to_path}"
+        response = Response(
+            {
+                "ok": True,
+                "preview_url": preview_link,
+                "target": to_path,
+                "preview_healthy": check_preview_health(),
+            }
+        )
+        _attach_preview_cookie(response, request.user.id)
+        return response
+
+
+class DevelopPreviewEnterView(APIView):
+    """Set signed preview cookie via staff auth or short-lived ticket and redirect to live preview."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        target = sanitize_preview_target(request.query_params.get("to"), "/")
+        user_id = None
+        if getattr(request, "user", None) and request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
+            user_id = request.user.id
+        else:
+            user_id = verify_preview_ticket(request.query_params.get("ticket"))
+
+        if user_id is None:
+            return Response(
+                {"detail": "برای ورود به پیش‌نمایش مجوز معتبر لازم است."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        response = HttpResponseRedirect(target)
+        _attach_preview_cookie(response, user_id)
+        return response
+
+
+class DevelopPreviewExitView(APIView):
+    """Clear the signed preview cookie and return to production."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        raw_to = request.query_params.get("to")
+        target = raw_to if (raw_to and raw_to.startswith("/") and not raw_to.startswith("//")) else "/develop"
+        response = HttpResponseRedirect(target)
+        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        return response
+
+    def post(self, request):
+        response = Response({"ok": True})
+        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        return response
+
+
+class DevelopPreviewCheckView(APIView):
+    """Fast HMAC check used by Nginx `auth_request` to route signed-cookie users to preview."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        raw_cookie = request.COOKIES.get(settings.DEVELOP_PREVIEW_COOKIE_NAME)
+        if verify_preview_cookie_value(raw_cookie):
+            return Response({"ok": True}, status=status.HTTP_200_OK)
+        return Response({"ok": False}, status=status.HTTP_401_UNAUTHORIZED)
+
+
 class DevelopRollbackView(APIView):
     permission_classes = [IsDevelopStaffUser]
 
@@ -341,3 +446,97 @@ class DevelopRollbackView(APIView):
             {"deployment": DevelopDeploymentSerializer(deployment).data},
             status=status.HTTP_202_ACCEPTED,
         )
+
+
+def _attach_preview_cookie(response, user_id: int) -> None:
+    response.set_cookie(
+        key=settings.DEVELOP_PREVIEW_COOKIE_NAME,
+        value=make_preview_cookie_value(user_id),
+        max_age=settings.DEVELOP_PREVIEW_COOKIE_TTL,
+        httponly=True,
+        samesite="Lax",
+        path="/",
+    )
+
+
+class DevelopModelsView(APIView):
+    permission_classes = [IsDevelopStaffUser]
+
+    def get(self, request):
+        return Response(list_agy_models())
+
+
+class DevelopPreviewSessionView(APIView):
+    """Issue signed preview cookie (for iframe/XHR) and a short-lived ticket URL for new tabs."""
+
+    permission_classes = [IsDevelopStaffUser]
+
+    def post(self, request):
+        to_path = sanitize_preview_target(request.data.get("to") if isinstance(request.data, dict) else "/", "/")
+        ticket = make_preview_ticket(request.user.id)
+        preview_link = f"/api/develop/preview/?ticket={ticket}&to={to_path}"
+        response = Response(
+            {
+                "ok": True,
+                "preview_url": preview_link,
+                "target": to_path,
+                "preview_healthy": check_preview_health(),
+            }
+        )
+        _attach_preview_cookie(response, request.user.id)
+        return response
+
+
+class DevelopPreviewEnterView(APIView):
+    """Set signed preview cookie via staff auth or short-lived ticket and redirect to live preview."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        target = sanitize_preview_target(request.query_params.get("to"), "/")
+        user_id = None
+        if getattr(request, "user", None) and request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
+            user_id = request.user.id
+        else:
+            user_id = verify_preview_ticket(request.query_params.get("ticket"))
+
+        if user_id is None:
+            return Response(
+                {"detail": "برای ورود به پیش‌نمایش مجوز معتبر لازم است."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        response = HttpResponseRedirect(target)
+        _attach_preview_cookie(response, user_id)
+        return response
+
+
+class DevelopPreviewExitView(APIView):
+    """Clear the signed preview cookie and return to production."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        raw_to = request.query_params.get("to")
+        target = raw_to if (raw_to and raw_to.startswith("/") and not raw_to.startswith("//")) else "/develop"
+        response = HttpResponseRedirect(target)
+        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        return response
+
+    def post(self, request):
+        response = Response({"ok": True})
+        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        return response
+
+
+class DevelopPreviewCheckView(APIView):
+    """Fast HMAC check used by Nginx `auth_request` to route signed-cookie users to preview."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        raw_cookie = request.COOKIES.get(settings.DEVELOP_PREVIEW_COOKIE_NAME)
+        if verify_preview_cookie_value(raw_cookie):
+            return Response({"ok": True}, status=status.HTTP_200_OK)
+        return Response({"ok": False}, status=status.HTTP_401_UNAUTHORIZED)

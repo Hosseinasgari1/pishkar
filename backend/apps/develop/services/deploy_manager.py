@@ -113,6 +113,26 @@ def _deploy_worker(workspace_id: int, deployment_id: int, user_label: str) -> No
         )
 
     try:
+        push_log("==> بررسی و اعتبارسنجی پیش از انتشار در محیط پیش‌نمایش...")
+        changed_preview = get_changed_files(preview_dir)
+        if any(item["scope"] == "frontend" for item in changed_preview):
+            push_log("==> بررسی TypeScript و بیلد فرانت‌اند پیش‌نمایش (tsc -b && vite build)...")
+            run_command(
+                [resolve_npm_bin(), "run", "build"],
+                cwd=preview_dir / "frontend",
+                env={
+                    "VITE_BASE_PATH": "/",
+                    "VITE_API_BASE_URL": "/api",
+                    "VITE_WS_BASE_PREFIX": "",
+                },
+                timeout=300,
+            )
+        if any(item["scope"] == "backend" for item in changed_preview):
+            push_log("==> بررسی سلامت پیکربندی بک‌اند پیش‌نمایش (manage.py check)...")
+            preview_backend = preview_dir / "backend"
+            py_bin = resolve_python_bin(preview_backend, fallback_dir=repo_dir / "backend")
+            run_command([py_bin, "manage.py", "check"], cwd=preview_backend, timeout=120)
+
         push_log("==> بررسی تغییرات محیط پیش‌نمایش...")
         dirty_preview = run_command(
             ["git", "-c", "safe.directory=*", "status", "--porcelain"],

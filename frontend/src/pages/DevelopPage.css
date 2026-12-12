@@ -225,15 +225,38 @@
 }
 
 .dev-chat-toolbar {
-  padding: 0.6rem 1rem;
+  padding: 0.55rem 1rem;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  flex-wrap: wrap;
   background: var(--surface-muted);
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.dev-model-select {
+  padding: 0.25rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+  max-width: 220px;
+}
+
+.dev-preview-path-input {
+  flex: 1;
+  min-width: 150px;
+  padding: 0.35rem 0.7rem;
+  border-radius: 9px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text);
+  direction: ltr;
 }
 
 .dev-messages {

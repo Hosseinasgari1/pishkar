@@ -11,11 +11,30 @@ export type DevelopWorkspaceStatus =
 export interface DevelopWorkspaceInfo {
   slug: string;
   agy_conversation_id: string;
+  selected_model: string;
   status: DevelopWorkspaceStatus;
   preview_healthy: boolean;
   last_preview_build_at: string | null;
   last_error: string;
   updated_at: string;
+}
+
+export interface DevelopModelItem {
+  id: string;
+  label: string;
+}
+
+export interface DevelopModelsResponse {
+  models: DevelopModelItem[];
+  signed_in: boolean;
+  error: string;
+}
+
+export interface DevelopPreviewSessionResponse {
+  ok: boolean;
+  preview_url: string;
+  target: string;
+  preview_healthy: boolean;
 }
 
 export interface DevelopChangedFile {
@@ -109,14 +128,34 @@ export const developApi = {
     return data;
   },
 
+  async getModels(): Promise<DevelopModelsResponse> {
+    const { data } = await apiClient.get<DevelopModelsResponse>('/develop/models/');
+    return data;
+  },
+
+  async createPreviewSession(toPath = '/'): Promise<DevelopPreviewSessionResponse> {
+    const { data } = await apiClient.post<DevelopPreviewSessionResponse>('/develop/preview-session/', {
+      to: toPath,
+    });
+    return data;
+  },
+
+  async exitPreviewSession(): Promise<void> {
+    await apiClient.post('/develop/preview-exit/');
+  },
+
   async sendPrompt(
     prompt: string,
-    newSession = false
+    options?: { newSession?: boolean; model?: string }
   ): Promise<{ user_message: DevelopMessageItem; assistant_message: DevelopMessageItem }> {
     const { data } = await apiClient.post<{
       user_message: DevelopMessageItem;
       assistant_message: DevelopMessageItem;
-    }>('/develop/prompt/', { prompt, new_session: newSession });
+    }>('/develop/prompt/', {
+      prompt,
+      new_session: options?.newSession ?? false,
+      model: options?.model ?? '',
+    });
     return data;
   },
 

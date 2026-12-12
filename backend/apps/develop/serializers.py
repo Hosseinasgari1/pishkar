@@ -9,6 +9,7 @@ class DevelopWorkspaceSerializer(serializers.ModelSerializer):
         fields = (
             "slug",
             "agy_conversation_id",
+            "selected_model",
             "status",
             "preview_healthy",
             "last_preview_build_at",
@@ -63,6 +64,7 @@ class DevelopDeploymentSerializer(serializers.ModelSerializer):
 class PromptRequestSerializer(serializers.Serializer):
     prompt = serializers.CharField(min_length=1, max_length=12000, trim_whitespace=True)
     new_session = serializers.BooleanField(required=False, default=False)
+    model = serializers.CharField(required=False, allow_blank=True, max_length=128, default="")
 
 
 class RollbackRequestSerializer(serializers.Serializer):

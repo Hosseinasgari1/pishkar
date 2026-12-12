@@ -21,35 +21,116 @@ logger = logging.getLogger("apps.develop")
 
 _WORKSPACE_LOCK = threading.Lock()
 
+DEFAULT_MODELS = [
+    {"id": "gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High)"},
+    {"id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium)"},
+    {"id": "gemini-4-hydrogen-low", "label": "Gemini 4 Hydrogen (Low)"},
+]
+
+
+def _build_agy_env() -> dict[str, str]:
+    """Build environment variables for Antigravity CLI including proxy and HOME overrides."""
+    env = os.environ.copy()
+    proxy = (
+        getattr(settings, "DEVELOP_AGY_PROXY", "").strip()
+        or env.get("HTTPS_PROXY")
+        or env.get("HTTP_PROXY")
+        or env.get("ALL_PROXY")
+        or env.get("TELEGRAM_PROXY")
+        or ""
+    ).strip()
+    if proxy:
+        env["HTTPS_PROXY"] = proxy
+        env["HTTP_PROXY"] = proxy
+        env["https_proxy"] = proxy
+        env["http_proxy"] = proxy
+
+    agy_home = getattr(settings, "DEVELOP_AGY_HOME", "").strip()
+    if agy_home:
+        env["HOME"] = agy_home
+    return env
+
 
 def find_agy_binary() -> str:
-    """Locate the Antigravity CLI binary (`agy` or `agy.exe`)."""
+    """Locate the Antigravity CLI binary (prefer native Linux `agy`, fallback to `agy.exe`)."""
     configured = getattr(settings, "DEVELOP_AGY_BIN", "").strip()
     if configured:
         return configured
+
+    for candidate_path in ("/usr/local/bin/agy", str(Path.home() / ".local" / "bin" / "agy")):
+        if Path(candidate_path).exists():
+            return candidate_path
 
     for candidate_name in ("agy", "agy.exe"):
         found = shutil.which(candidate_name)
         if found:
             return found
 
-    static_candidates = [
-        Path.home() / ".local" / "bin" / "agy",
-        Path("/usr/local/bin/agy"),
-        Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe",
-    ]
-    for path in static_candidates:
-        if path.exists():
-            return str(path)
+    win_local = Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe"
+    if win_local.exists():
+        return str(win_local)
 
     if os.name == "posix":
-        for match in glob.glob("/mnt/c/Users/*/AppData/Local/agy/bin/agy.exe"):
-            if Path(match).exists():
-                return match
+        for pattern in (
+            "/mnt/c/Users/*/.gemini/bin/agy.exe",
+            "/mnt/c/Users/*/AppData/Local/agy/bin/agy.exe",
+        ):
+            for match in glob.glob(pattern):
+                if Path(match).exists():
+                    return match
 
     raise FileNotFoundError(
-        "دستور Antigravity CLI (`agy`) روی سرور پیدا نشد. مسیر آن را در متغیر محیطی DEVELOP_AGY_BIN تنظیم کنید."
+        "دستور Antigravity CLI (`agy`) روی سرور پیدا نشد. مسیر آن را در DEVELOP_AGY_BIN تنظیم کنید."
     )
+
+
+def list_agy_models() -> dict[str, Any]:
+    """Fetch available models via `agy models` (with proxy support and sign-in check)."""
+    try:
+        agy_bin = find_agy_binary()
+    except FileNotFoundError as exc:
+        return {"models": DEFAULT_MODELS, "signed_in": False, "error": str(exc)}
+
+    try:
+        proc = subprocess.run(
+            [agy_bin, "models"],
+            env=_build_agy_env(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+        combined = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+        if "please sign in" in combined.lower():
+            return {
+                "models": DEFAULT_MODELS,
+                "signed_in": False,
+                "error": "حساب agy CLI روی سرور لاگین نشده است. دستور `agy login --no-browser` را در SSH اجرا کنید.",
+            }
+        models: list[dict[str, str]] = []
+        for raw_line in (proc.stdout or "").splitlines():
+            line = raw_line.strip()
+            if not line or line.lower().startswith("fetching"):
+                continue
+            if "\t" in line:
+                model_id, label = line.split("\t", 1)
+                models.append({"id": model_id.strip(), "label": label.strip()})
+            elif " " in line and not line.startswith("-"):
+                parts = line.split(None, 1)
+                models.append({"id": parts[0].strip(), "label": parts[1].strip()})
+        if models:
+            return {"models": models, "signed_in": True, "error": ""}
+        if proc.returncode != 0:
+            return {
+                "models": DEFAULT_MODELS,
+                "signed_in": False,
+                "error": (proc.stderr or proc.stdout or "خطا در دریافت لیست مدل‌های agy").strip()[:300],
+            }
+        return {"models": DEFAULT_MODELS, "signed_in": True, "error": ""}
+    except Exception as exc:
+        return {"models": DEFAULT_MODELS, "signed_in": False, "error": str(exc)}
 
 
 def _resolve_cwd_for_agy(agy_bin: str, preview_dir: Path) -> str:
@@ -69,14 +150,14 @@ def _resolve_cwd_for_agy(agy_bin: str, preview_dir: Path) -> str:
     return str(preview_dir)
 
 
-def _build_agent_prompt(user_prompt: str, preview_dir: Path, preview_url: str) -> str:
+def _build_agent_prompt(user_prompt: str, preview_dir: Path, preview_link: str) -> str:
     return (
         "You are editing the isolated LIVE PREVIEW workspace of the Pishkar project.\n"
         f"- Workspace directory: {preview_dir}\n"
         "- Apply the requested changes cleanly to this preview workspace (frontend and/or backend).\n"
         "- Do NOT edit files outside this workspace, and do NOT restart production services or run git push.\n"
-        "- The platform will automatically rebuild and restart the live preview after you finish.\n"
-        f"- After finishing, provide a concise summary in Persian (فارسی) of what you changed and mention the live preview link: {preview_url}\n\n"
+        "- The platform will automatically rebuild and restart the isolated live preview after you finish.\n"
+        f"- After finishing, provide a concise summary in Persian (فارسی) of what you changed and mention that the user can test it live via {preview_link}.\n\n"
         "User request:\n"
         f"{user_prompt}"
     )
@@ -113,12 +194,18 @@ def _format_step_title(step_type: str, step_data: dict[str, Any]) -> str:
     return f"{base}: {tool_name}" if tool_name else base
 
 
-def _run_prompt_worker(workspace_id: int, user_message_id: int, assistant_message_id: int, prompt_text: str) -> None:
+def _run_prompt_worker(
+    workspace_id: int,
+    user_message_id: int,
+    assistant_message_id: int,
+    prompt_text: str,
+    model_id: str = "",
+) -> None:
     workspace = DevelopWorkspace.objects.get(id=workspace_id)
     assistant_msg = DevelopMessage.objects.get(id=assistant_message_id)
     steps: list[dict[str, Any]] = []
     content_parts: list[str] = []
-    preview_url = settings.DEVELOP_PREVIEW_PUBLIC_PATH
+    preview_url = settings.DEVELOP_PREVIEW_PUBLIC_PATH or "/"
     start_ts = time.monotonic()
 
     def push_step(step_item: dict[str, Any]) -> None:
@@ -149,27 +236,24 @@ def _run_prompt_worker(workspace_id: int, user_message_id: int, assistant_messag
         ]
         if workspace.agy_conversation_id:
             cmd.extend(["--conversation", workspace.agy_conversation_id])
-        if settings.DEVELOP_AGY_MODEL:
-            cmd.extend(["--model", settings.DEVELOP_AGY_MODEL])
+        chosen_model = (model_id or workspace.selected_model or settings.DEVELOP_AGY_MODEL).strip()
+        if chosen_model:
+            cmd.extend(["--model", chosen_model])
 
         push_step(
             {
                 "id": "agy-start",
                 "kind": "agent_step",
                 "title": "اتصال به Antigravity",
-                "detail": f"اجرای پرامپت در {preview_dir}",
+                "detail": f"باینری: {agy_bin} | مدل: {chosen_model or 'پیش‌فرض'}",
                 "state": "active",
             }
         )
 
-        popen_cwd = str(preview_dir) if os.path.isdir(preview_dir) else None
-        if os.name == "posix" and agy_bin.lower().endswith(".exe"):
-            # Running Windows agy.exe from WSL: pass --add-dir or start inside WSL path
-            popen_cwd = str(preview_dir)
-
         proc = subprocess.Popen(
             cmd,
-            cwd=popen_cwd,
+            cwd=str(preview_dir),
+            env=_build_agy_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -283,7 +367,6 @@ def _run_prompt_worker(workspace_id: int, user_message_id: int, assistant_messag
             err_detail = "\n".join(stderr_notes[-10:]).strip() or f"کد خروج agy: {returncode}"
             raise RuntimeError(err_detail)
 
-        # Rebuild & restart isolated live preview
         DevelopWorkspace.objects.filter(id=workspace.id).update(status=DevelopWorkspace.Status.BUILDING_PREVIEW)
         broadcast_develop_event("workspace_status", {"status": DevelopWorkspace.Status.BUILDING_PREVIEW})
 
@@ -312,7 +395,7 @@ def _run_prompt_worker(workspace_id: int, user_message_id: int, assistant_messag
                     "id": "preview-build",
                     "kind": "preview",
                     "title": "پیش‌نمایش زنده آماده است" if preview_healthy else "بیلد انجام شد (سرور پیش‌نمایش در حال بررسی)",
-                    "detail": f"لینک پیش‌نمایش: {preview_url}",
+                    "detail": f"پیش‌نمایش ایزوله آماده تست روی {preview_url}",
                     "state": "done" if preview_healthy else "error",
                 }
             )
@@ -335,8 +418,8 @@ def _run_prompt_worker(workspace_id: int, user_message_id: int, assistant_messag
             final_text = "تغییرات در محیط پیش‌نمایش اعمال شد."
         if preview_error:
             final_text += f"\n\n⚠️ خطا در بیلد پیش‌نمایش:\n{preview_error[:600]}"
-        elif preview_url not in final_text:
-            final_text += f"\n\n🔗 پیش‌نمایش زنده: {preview_url}"
+        elif "پیش‌نمایش" not in final_text and preview_url not in final_text:
+            final_text += f"\n\n🔗 برای تست زنده روی دکمه «مشاهده پیش‌نمایش زنده» کلیک کنید ({preview_url})."
 
         DevelopMessage.objects.filter(id=assistant_msg.id).update(
             content=final_text,
@@ -451,6 +534,7 @@ def start_prompt_execution(
     user,
     prompt_text: str,
     new_session: bool = False,
+    model_id: str = "",
 ) -> tuple[DevelopMessage, DevelopMessage]:
     """Acquire workspace lock and spawn background Antigravity CLI execution."""
     if not _WORKSPACE_LOCK.acquire(blocking=False):
@@ -463,10 +547,21 @@ def start_prompt_execution(
 
         if new_session:
             workspace.agy_conversation_id = ""
+        if model_id:
+            workspace.selected_model = model_id.strip()
         workspace.status = DevelopWorkspace.Status.RUNNING_AGENT
         workspace.cancel_requested = False
         workspace.last_error = ""
-        workspace.save(update_fields=["agy_conversation_id", "status", "cancel_requested", "last_error", "updated_at"])
+        workspace.save(
+            update_fields=[
+                "agy_conversation_id",
+                "selected_model",
+                "status",
+                "cancel_requested",
+                "last_error",
+                "updated_at",
+            ]
+        )
 
         user_msg = DevelopMessage.objects.create(
             workspace=workspace,
@@ -485,7 +580,7 @@ def start_prompt_execution(
         broadcast_develop_event("workspace_status", {"status": DevelopWorkspace.Status.RUNNING_AGENT})
         thread = threading.Thread(
             target=_run_prompt_worker,
-            args=(workspace.id, user_msg.id, assistant_msg.id, prompt_text),
+            args=(workspace.id, user_msg.id, assistant_msg.id, prompt_text, model_id),
             daemon=True,
         )
         thread.start()

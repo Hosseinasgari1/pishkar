@@ -15,6 +15,7 @@ class DevelopWorkspace(models.Model):
 
     slug = models.SlugField(max_length=32, unique=True, default="shared")
     agy_conversation_id = models.CharField(max_length=128, blank=True, default="")
+    selected_model = models.CharField(max_length=128, blank=True, default="")
     status = models.CharField(
         max_length=24,
         choices=Status.choices,

@@ -13,7 +13,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.develop.models import DevelopMessage, DevelopWorkspace
-from apps.develop.services import agy_runner, git_ops
+from apps.develop.services import agy_runner, git_ops, preview_cookie
 from config.asgi import application
 
 User = get_user_model()
@@ -65,7 +65,7 @@ class DevelopPermissionsAndApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["agy_available"])
         self.assertTrue(res.data["preview_healthy"])
-        self.assertEqual(res.data["preview_url"], "/preview/")
+        self.assertEqual(res.data["preview_url"], "/")
 
     def test_prompt_worker_parses_agy_stream_json_and_builds_preview(self):
         workspace, _ = DevelopWorkspace.objects.get_or_create(slug="shared")
@@ -148,9 +148,72 @@ class DevelopPermissionsAndApiTests(TestCase):
         self.assertTrue(workspace.preview_healthy)
         self.assertEqual(assistant_msg.status, DevelopMessage.Status.DONE)
         self.assertIn("تغییرات اعمال شد.", assistant_msg.content)
-        self.assertEqual(assistant_msg.preview_url, "/preview/")
+        self.assertEqual(assistant_msg.preview_url, "/")
         self.assertEqual(len(assistant_msg.changed_files), 1)
         self.assertTrue(any(s["id"] == "preview-build" and s["state"] == "done" for s in assistant_msg.steps))
+
+    def test_preview_cookie_session_enter_check_and_exit(self):
+        # Without cookie -> 401
+        res = self.client.get("/api/develop/preview-check/")
+        self.assertEqual(res.status_code, 401)
+
+        # Tampered cookie -> 401
+        self.client.cookies["pishkar_preview"] = "1.9999999999.forged"
+        res = self.client.get("/api/develop/preview-check/")
+        self.assertEqual(res.status_code, 401)
+
+        # Authenticated staff creates preview session
+        self.client.force_authenticate(user=self.staff_user)
+        with patch("apps.develop.views.check_preview_health", return_value=True):
+            sess = self.client.post("/api/develop/preview-session/", {"to": "/login"}, format="json")
+        self.assertEqual(sess.status_code, 200)
+        self.assertIn("pishkar_preview", sess.cookies)
+        self.assertIn("ticket=", sess.data["preview_url"])
+
+        # Nginx auth_request check with valid cookie -> 200
+        self.client.force_authenticate(user=None)
+        self.client.cookies["pishkar_preview"] = sess.cookies["pishkar_preview"].value
+        check_ok = self.client.get("/api/develop/preview-check/")
+        self.assertEqual(check_ok.status_code, 200)
+        self.assertTrue(check_ok.data["ok"])
+
+        # Open ticket URL redirects safely
+        ticket = preview_cookie.make_preview_ticket(self.staff_user.id)
+        enter_res = self.client.get(f"/api/develop/preview/?ticket={ticket}&to=/rooms")
+        self.assertEqual(enter_res.status_code, 302)
+        self.assertEqual(enter_res["Location"], "/rooms")
+
+        # Unsafe targets fall back to /
+        self.assertEqual(preview_cookie.sanitize_preview_target("//evil.com"), "/")
+        self.assertEqual(preview_cookie.sanitize_preview_target("/develop"), "/")
+
+        # Exit clears cookie
+        exit_res = self.client.get("/api/develop/preview-exit/?to=/develop")
+        self.assertEqual(exit_res.status_code, 302)
+        self.assertEqual(exit_res["Location"], "/develop")
+        self.assertEqual(exit_res.cookies["pishkar_preview"].value, "")
+
+    @override_settings(DEVELOP_AGY_PROXY="http://127.0.0.1:12082")
+    def test_models_endpoint_uses_proxy_and_parses_agy_models(self):
+        self.client.force_authenticate(user=self.staff_user)
+
+        class FakeCompleted:
+            returncode = 0
+            stdout = "Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
+            stderr = ""
+
+        with (
+            patch("apps.develop.services.agy_runner.find_agy_binary", return_value="/usr/local/bin/agy"),
+            patch("apps.develop.services.agy_runner.subprocess.run", return_value=FakeCompleted()) as mock_run,
+        ):
+            res = self.client.get("/api/develop/models/")
+
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["signed_in"])
+        self.assertEqual(len(res.data["models"]), 2)
+        self.assertEqual(res.data["models"][0]["id"], "gemini-4-hydrogen-high")
+        passed_env = mock_run.call_args.kwargs["env"]
+        self.assertEqual(passed_env["HTTPS_PROXY"], "http://127.0.0.1:12082")
 
     def test_deploy_requires_changes(self):
         self.client.force_authenticate(user=self.staff_user)

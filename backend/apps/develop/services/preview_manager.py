@@ -35,9 +35,9 @@ def _preview_backend_env(preview_dir: Path) -> dict[str, str]:
             "DJANGO_SETTINGS_MODULE": os.getenv("DJANGO_SETTINGS_MODULE", "config.settings.dev"),
             "DB_ENGINE": "sqlite",
             "SQLITE_PATH": str(sqlite_path),
-            "STATIC_URL": "/preview/static/",
-            "MEDIA_URL": "/preview/media/",
-            "JWT_REFRESH_COOKIE_PATH": "/preview/api/auth/",
+            "STATIC_URL": "/static/",
+            "MEDIA_URL": "/media/",
+            "JWT_REFRESH_COOKIE_PATH": "/api/auth/",
             "JWT_REFRESH_COOKIE_NAME": "preview_refresh_token",
         }
     )
@@ -178,15 +178,15 @@ def rebuild_and_restart_preview(
             log_cb=log_cb,
         )
         if log_cb:
-            log_cb("در حال بیلد فرانت‌اند پیش‌نمایش (/preview/)...")
+            log_cb("در حال بیلد فرانت‌اند پیش‌نمایش...")
         npm_bin = resolve_npm_bin()
         run_command(
             [npm_bin, "run", "build"],
             cwd=preview_frontend,
             env={
-                "VITE_BASE_PATH": "/preview/",
-                "VITE_API_BASE_URL": "/preview/api",
-                "VITE_WS_BASE_PREFIX": "/preview",
+                "VITE_BASE_PATH": "/",
+                "VITE_API_BASE_URL": "/api",
+                "VITE_WS_BASE_PREFIX": "",
             },
             timeout=300,
         )

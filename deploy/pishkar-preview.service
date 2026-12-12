@@ -1,5 +1,5 @@
 [Unit]
-Description=Pishkar Isolated Preview ASGI Service (/preview/)
+Description=Pishkar Isolated Preview ASGI Service
 After=network.target
 
 [Service]
@@ -10,9 +10,9 @@ WorkingDirectory=/opt/pishkar-preview/backend
 EnvironmentFile=/opt/pishkar/.env
 Environment=DB_ENGINE=sqlite
 Environment=SQLITE_PATH=/opt/pishkar-preview/backend/data/db.sqlite3
-Environment=STATIC_URL=/preview/static/
-Environment=MEDIA_URL=/preview/media/
-Environment=JWT_REFRESH_COOKIE_PATH=/preview/api/auth/
+Environment=STATIC_URL=/static/
+Environment=MEDIA_URL=/media/
+Environment=JWT_REFRESH_COOKIE_PATH=/api/auth/
 Environment=JWT_REFRESH_COOKIE_NAME=preview_refresh_token
 ExecStart=/opt/pishkar/backend/.venv/bin/daphne -b 127.0.0.1 -p 8001 config.asgi:application
 Restart=always

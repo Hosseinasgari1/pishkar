@@ -8,6 +8,7 @@ import {
   GitBranch,
   History,
   Loader2,
+  LogOut,
   Monitor,
   Plus,
   RefreshCw,
@@ -28,6 +29,7 @@ import {
   DevelopDeploymentItem,
   DevelopDiffResponse,
   DevelopMessageItem,
+  DevelopModelsResponse,
   DevelopStatusResponse,
   DevelopStepItem,
   DevelopWorkspaceStatus,
@@ -49,8 +51,21 @@ const EXAMPLE_PROMPTS = [
   'متن و فاصله‌گذاری کارت‌ها در صفحه اصلی را بهبود بده و خروجی را با پیش‌نمایش چک کن.',
 ];
 
+function normalizePreviewPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) {
+    return '/';
+  }
+  if (trimmed.startsWith('/develop')) {
+    return '/';
+  }
+  return trimmed;
+}
+
 export function DevelopPage() {
   const [statusData, setStatusData] = useState<DevelopStatusResponse | null>(null);
+  const [modelsData, setModelsData] = useState<DevelopModelsResponse | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>('');
   const [messages, setMessages] = useState<DevelopMessageItem[]>([]);
   const [diffData, setDiffData] = useState<DevelopDiffResponse | null>(null);
   const [promptText, setPromptText] = useState('');
@@ -59,6 +74,8 @@ export function DevelopPage() {
   const [activeRightTab, setActiveRightTab] = useState<'preview' | 'diff'>('preview');
   const [mobilePane, setMobilePane] = useState<'chat' | 'preview' | 'diff'>('chat');
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [previewPath, setPreviewPath] = useState<string>('/');
+  const [previewCookieReady, setPreviewCookieReady] = useState(false);
   const [iframeRefreshKey, setIframeRefreshKey] = useState(1);
   const [expandedSteps, setExpandedSteps] = useState<Record<number, boolean>>({});
   const [showDeployModal, setShowDeployModal] = useState(false);
@@ -69,20 +86,37 @@ export function DevelopPage() {
 
   const workspaceStatus: DevelopWorkspaceStatus = statusData?.workspace.status || 'idle';
   const isBusy = workspaceStatus !== 'idle';
-  const previewUrl = statusData?.preview_url || '/preview/';
-  const fullPreviewUrl = useMemo(() => {
-    const base = `${window.location.origin}${previewUrl}`;
-    return `${base}?_pv=${iframeRefreshKey}`;
-  }, [previewUrl, iframeRefreshKey]);
+  const normalizedPath = useMemo(() => normalizePreviewPath(previewPath), [previewPath]);
+  const iframeSrc = useMemo(() => {
+    const sep = normalizedPath.includes('?') ? '&' : '?';
+    return `${normalizedPath}${sep}_pv=${iframeRefreshKey}`;
+  }, [normalizedPath, iframeRefreshKey]);
+
+  const ensurePreviewCookie = useCallback(async (targetPath = '/') => {
+    try {
+      const session = await developApi.createPreviewSession(targetPath);
+      setPreviewCookieReady(true);
+      return session;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const loadInitialData = useCallback(async () => {
     try {
-      const [statusRes, messagesRes] = await Promise.all([
+      const [statusRes, messagesRes, modelsRes] = await Promise.all([
         developApi.getStatus(),
         developApi.getMessages(),
+        developApi.getModels(),
       ]);
       setStatusData(statusRes);
       setMessages(messagesRes);
+      setModelsData(modelsRes);
+      setSelectedModel((prev) => {
+        if (prev) return prev;
+        if (statusRes.workspace.selected_model) return statusRes.workspace.selected_model;
+        return modelsRes.models[0]?.id || '';
+      });
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(extractApiErrorMessage(err, 'خطا در دریافت وضعیت استودیو توسعه.'));
@@ -102,7 +136,8 @@ export function DevelopPage() {
 
   useEffect(() => {
     void loadInitialData();
-  }, [loadInitialData]);
+    void ensurePreviewCookie('/');
+  }, [loadInitialData, ensurePreviewCookie]);
 
   useEffect(() => {
     if (activeRightTab === 'diff' || mobilePane === 'diff') {
@@ -114,7 +149,6 @@ export function DevelopPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, messages[messages.length - 1]?.content]);
 
-  // Real-time WebSocket stream for Antigravity tokens, tool steps, preview builds & deploys
   useEffect(() => {
     const ws = createReconnectingWebSocket('/ws/develop/', {
       onMessage: (event) => {
@@ -165,13 +199,17 @@ export function DevelopPage() {
                 : m
             )
           );
-          setIframeRefreshKey((k) => k + 1);
+          void ensurePreviewCookie(normalizedPath).then(() => {
+            setIframeRefreshKey((k) => k + 1);
+          });
           void loadInitialData();
           return;
         }
 
         if (type === 'preview_ready') {
-          setIframeRefreshKey((k) => k + 1);
+          void ensurePreviewCookie(normalizedPath).then(() => {
+            setIframeRefreshKey((k) => k + 1);
+          });
           void loadInitialData();
           return;
         }
@@ -191,9 +229,8 @@ export function DevelopPage() {
     });
 
     return () => ws.close();
-  }, [loadInitialData]);
+  }, [loadInitialData, ensurePreviewCookie, normalizedPath]);
 
-  // Fallback polling while a task is active (or during production restart)
   useEffect(() => {
     if (!isBusy) return;
     const timer = window.setInterval(() => {
@@ -208,7 +245,7 @@ export function DevelopPage() {
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await developApi.sendPrompt(text);
+      const res = await developApi.sendPrompt(text, { model: selectedModel });
       if (!customPrompt) setPromptText('');
       setMessages((prev) => [...prev, res.user_message, res.assistant_message]);
       setExpandedSteps((prev) => ({ ...prev, [res.assistant_message.id]: true }));
@@ -309,9 +346,25 @@ export function DevelopPage() {
     }
   }
 
-  function focusLivePreview() {
+  async function focusLivePreview(targetPath?: string) {
+    const nextPath = normalizePreviewPath(targetPath || previewPath);
+    setPreviewPath(nextPath);
+    await ensurePreviewCookie(nextPath);
     setActiveRightTab('preview');
     setMobilePane('preview');
+    setIframeRefreshKey((k) => k + 1);
+  }
+
+  async function openPreviewInNewTab(targetPath?: string) {
+    const nextPath = normalizePreviewPath(targetPath || previewPath);
+    const session = await ensurePreviewCookie(nextPath);
+    const url = session?.preview_url || nextPath;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  async function handleExitPreviewCookie() {
+    await developApi.exitPreviewSession();
+    setPreviewCookieReady(false);
     setIframeRefreshKey((k) => k + 1);
   }
 
@@ -343,15 +396,11 @@ export function DevelopPage() {
               استودیو توسعه زنده (/develop)
             </h1>
             <p className="dev-subtitle">
-              تغییر کد با Antigravity، تست زنده روی <code>{previewUrl}</code> و انتشار نهایی
+              تغییر کد با Antigravity، تست زنده با کوکی امضاشده روی همین دامنه و انتشار نهایی
             </p>
           </div>
           <div className="dev-badges">
-            <span
-              className={`dev-pill ${
-                isBusy ? 'dev-pill--busy' : 'dev-pill--ok'
-              }`}
-            >
+            <span className={`dev-pill ${isBusy ? 'dev-pill--busy' : 'dev-pill--ok'}`}>
               {isBusy && <Loader2 size={13} className="dev-spin" />}
               {STATUS_LABELS[workspaceStatus]}
             </span>
@@ -360,7 +409,10 @@ export function DevelopPage() {
                 statusData?.preview_healthy ? 'dev-pill--ok' : 'dev-pill--warn'
               }`}
             >
-              {statusData?.preview_healthy ? 'پیش‌نمایش آنلاین' : 'پیش‌نمایش غیرفعال'}
+              {statusData?.preview_healthy ? 'پیش‌نمایش آنلاین' : 'پیش‌نمایش خاموش'}
+            </span>
+            <span className={`dev-pill ${previewCookieReady ? 'dev-pill--ok' : ''}`}>
+              {previewCookieReady ? 'کوکی پیش‌نمایش فعال' : 'حالت عادی'}
             </span>
             <span className="dev-pill">
               <GitBranch size={13} />
@@ -395,11 +447,18 @@ export function DevelopPage() {
             <RotateCcw size={15} />
             بازنشانی
           </button>
-          <button
-            type="button"
-            className="dev-btn"
-            onClick={() => setShowHistoryModal(true)}
-          >
+          {previewCookieReady && (
+            <button
+              type="button"
+              className="dev-btn"
+              onClick={() => void handleExitPreviewCookie()}
+              title="پاک کردن کوکی پیش‌نمایش و بازگشت به نسخه اصلی"
+            >
+              <LogOut size={15} />
+              خروج از پیش‌نمایش
+            </button>
+          )}
+          <button type="button" className="dev-btn" onClick={() => setShowHistoryModal(true)}>
             <History size={15} />
             تاریخچه / Rollback
           </button>
@@ -420,6 +479,15 @@ export function DevelopPage() {
           <span>
             <AlertTriangle size={15} style={{ verticalAlign: 'middle', marginLeft: 6 }} />
             {statusData.agy_error || 'Antigravity CLI روی سرور یافت نشد.'}
+          </span>
+        </div>
+      )}
+
+      {modelsData && !modelsData.signed_in && modelsData.error && (
+        <div className="dev-alert-bar dev-alert-bar--error">
+          <span>
+            <AlertTriangle size={15} style={{ verticalAlign: 'middle', marginLeft: 6 }} />
+            {modelsData.error}
           </span>
         </div>
       )}
@@ -483,25 +551,40 @@ export function DevelopPage() {
       </div>
 
       <main className="dev-workspace">
-        <section
-          className={`dev-chat-pane ${mobilePane === 'chat' ? 'is-mobile-active' : ''}`}
-        >
+        <section className={`dev-chat-pane ${mobilePane === 'chat' ? 'is-mobile-active' : ''}`}>
           <div className="dev-chat-toolbar">
             <span>
               {statusData?.workspace.agy_conversation_id
-                ? `جلسه فعال: ${statusData.workspace.agy_conversation_id.slice(0, 8)}...`
+                ? `جلسه: ${statusData.workspace.agy_conversation_id.slice(0, 8)}...`
                 : 'جلسه جدید Antigravity'}
             </span>
-            <button
-              type="button"
-              className="dev-btn"
-              style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
-              onClick={handleNewSession}
-              disabled={isBusy}
-            >
-              <Plus size={14} />
-              گفتگوی جدید
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              {modelsData && modelsData.models.length > 0 && (
+                <select
+                  aria-label="انتخاب مدل Antigravity"
+                  className="dev-model-select"
+                  value={selectedModel}
+                  onChange={(e) => setSelectedModel(e.target.value)}
+                  disabled={isBusy}
+                >
+                  {modelsData.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                className="dev-btn"
+                style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
+                onClick={handleNewSession}
+                disabled={isBusy}
+              >
+                <Plus size={14} />
+                گفتگوی جدید
+              </button>
+            </div>
           </div>
 
           <div className="dev-messages">
@@ -509,9 +592,9 @@ export function DevelopPage() {
               <div className="dev-empty-state">
                 <h3>هر تغییری در سایت می‌خواهید بنویسید</h3>
                 <p>
-                  پرامپت شما به صورت خودکار به Antigravity در محیط ایزوله پیش‌نمایش ارسال می‌شود.
-                  پس از اعمال تغییرات، لینک تست زنده نمایش داده می‌شود و در صورت تایید می‌توانید
-                  نسخه نهایی را Deploy کنید.
+                  پرامپت شما به Antigravity در محیط ایزوله پیش‌نمایش ارسال می‌شود. پس از اعمال
+                  تغییرات، فقط برای شما با کوکی پیش‌نمایش روی همین دامنه و پورت قابل تست است و در
+                  صورت تایید می‌توانید نسخه نهایی را Deploy کنید.
                 </p>
                 <div className="dev-example-prompts">
                   {EXAMPLE_PROMPTS.map((example) => (
@@ -579,45 +662,43 @@ export function DevelopPage() {
                       {msg.content || (msg.status === 'streaming' ? 'در حال پردازش...' : '')}
                     </div>
 
-                    {msg.role === 'assistant' && (msg.preview_url || msg.changed_files?.length > 0) && (
-                      <div className="dev-msg-footer">
-                        {msg.preview_url && (
+                    {msg.role === 'assistant' &&
+                      (msg.preview_url || (msg.changed_files && msg.changed_files.length > 0)) && (
+                        <div className="dev-msg-footer">
                           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               className="dev-preview-cta"
-                              onClick={focusLivePreview}
+                              onClick={() => void focusLivePreview(msg.preview_url || '/')}
                             >
                               <Monitor size={14} />
                               مشاهده و تست پیش‌نمایش زنده
                             </button>
-                            <a
-                              href={msg.preview_url}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
                               className="dev-preview-cta"
+                              onClick={() => void openPreviewInNewTab(msg.preview_url || '/')}
                             >
                               <ExternalLink size={13} />
-                              باز کردن در تب جدید ({msg.preview_url})
-                            </a>
+                              باز کردن در تب جدید
+                            </button>
                           </div>
-                        )}
-                        {msg.changed_files && msg.changed_files.length > 0 && (
-                          <div className="dev-file-chips">
-                            {msg.changed_files.slice(0, 6).map((f) => (
-                              <span key={f.path} className="dev-file-chip">
-                                {f.status}: {f.path}
-                              </span>
-                            ))}
-                            {msg.changed_files.length > 6 && (
-                              <span className="dev-file-chip">
-                                +{msg.changed_files.length - 6} فایل دیگر
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                          {msg.changed_files && msg.changed_files.length > 0 && (
+                            <div className="dev-file-chips">
+                              {msg.changed_files.slice(0, 6).map((f) => (
+                                <span key={f.path} className="dev-file-chip">
+                                  {f.status}: {f.path}
+                                </span>
+                              ))}
+                              {msg.changed_files.length > 6 && (
+                                <span className="dev-file-chip">
+                                  +{msg.changed_files.length - 6} فایل دیگر
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                   </div>
                 );
               })
@@ -682,10 +763,19 @@ export function DevelopPage() {
               </button>
             </div>
 
-            <div className="dev-preview-url" title={fullPreviewUrl}>
-              {window.location.origin}
-              {previewUrl}
-            </div>
+            <input
+              type="text"
+              aria-label="مسیر صفحه پیش‌نمایش"
+              className="dev-preview-path-input"
+              value={previewPath}
+              onChange={(e) => setPreviewPath(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  void focusLivePreview(previewPath);
+                }
+              }}
+              placeholder="/ یا /login یا /dashboard"
+            />
 
             <div className="dev-actions">
               <button
@@ -701,32 +791,44 @@ export function DevelopPage() {
               <button
                 type="button"
                 className="dev-btn"
-                onClick={() => setIframeRefreshKey((k) => k + 1)}
+                onClick={() => void focusLivePreview(previewPath)}
                 title="بارگذاری مجدد پیش‌نمایش"
               >
                 <RefreshCw size={14} />
               </button>
-              <a
-                href={previewUrl}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
                 className="dev-btn"
+                onClick={() => void openPreviewInNewTab(previewPath)}
                 title="باز کردن پیش‌نمایش در تب جدید"
               >
                 <ExternalLink size={14} />
                 تب جدید
-              </a>
+              </button>
             </div>
           </div>
 
           {activeRightTab === 'preview' ? (
             <div className="dev-iframe-wrap">
-              <iframe
-                key={iframeRefreshKey}
-                title="Live Preview"
-                src={fullPreviewUrl}
-                className={`dev-iframe-frame ${previewViewport === 'mobile' ? 'is-mobile' : ''}`}
-              />
+              {previewCookieReady ? (
+                <iframe
+                  key={iframeRefreshKey}
+                  title="Live Preview"
+                  src={iframeSrc}
+                  className={`dev-iframe-frame ${previewViewport === 'mobile' ? 'is-mobile' : ''}`}
+                />
+              ) : (
+                <div className="dev-empty-state">
+                  <p>کوکی پیش‌نمایش غیرفعال است.</p>
+                  <button
+                    type="button"
+                    className="dev-btn dev-btn--primary"
+                    onClick={() => void focusLivePreview(previewPath)}
+                  >
+                    فعال‌سازی پیش‌نمایش زنده
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="dev-diff-panel">
@@ -765,8 +867,8 @@ export function DevelopPage() {
           <div className="dev-modal">
             <h3>تایید انتشار نهایی روی سایت اصلی (Deploy)</h3>
             <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-              تغییرات زیر پس از تایید شما روی شاخه اصلی <code>main</code> اعمال و بیلد می‌شوند و
-              سرویس اصلی پیشکار برای چند ثانیه ری‌استارت خواهد شد:
+              ابتدا بیلد TypeScript و بررسی‌های جنگو روی پیش‌نمایش اجرا می‌شوند، سپس تغییرات زیر روی
+              شاخه اصلی <code>main</code> اعمال و سرویس اصلی پیشکار ری‌استارت خواهد شد:
             </p>
             <div className="dev-file-chips">
               {changedFiles.map((f) => (
@@ -775,9 +877,7 @@ export function DevelopPage() {
                 </span>
               ))}
             </div>
-            {statusData?.diff_stat && (
-              <pre className="dev-diff-code">{statusData.diff_stat}</pre>
-            )}
+            {statusData?.diff_stat && <pre className="dev-diff-code">{statusData.diff_stat}</pre>}
             <div className="dev-actions" style={{ justifyContent: 'flex-end' }}>
               <button
                 type="button"
