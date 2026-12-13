@@ -68,10 +68,16 @@ def verify_preview_ticket(raw_ticket: str | None, ttl_seconds: int = 90) -> int 
     return user_id
 
 
-def sanitize_preview_target(raw_to: str | None, fallback: str = "/") -> str:
+def sanitize_preview_target(raw_to: str | None, fallback: str = "/preview/") -> str:
     target = (raw_to or "").strip()
     if not target or not target.startswith("/") or target.startswith("//"):
         return fallback
     if target.startswith("/develop") or target.startswith("/api/develop"):
         return fallback
-    return target
+    if target == "/preview":
+        return "/preview/"
+    if target.startswith("/preview/"):
+        return target
+    if target == "/":
+        return "/preview/"
+    return f"/preview{target}"

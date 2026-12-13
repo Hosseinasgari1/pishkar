@@ -65,7 +65,7 @@ class DevelopPermissionsAndApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["agy_available"])
         self.assertTrue(res.data["preview_healthy"])
-        self.assertEqual(res.data["preview_url"], "/")
+        self.assertEqual(res.data["preview_url"], "/preview/")
 
     def test_prompt_worker_parses_agy_stream_json_and_builds_preview(self):
         workspace, _ = DevelopWorkspace.objects.get_or_create(slug="shared")
@@ -148,7 +148,7 @@ class DevelopPermissionsAndApiTests(TestCase):
         self.assertTrue(workspace.preview_healthy)
         self.assertEqual(assistant_msg.status, DevelopMessage.Status.DONE)
         self.assertIn("تغییرات اعمال شد.", assistant_msg.content)
-        self.assertEqual(assistant_msg.preview_url, "/")
+        self.assertEqual(assistant_msg.preview_url, "/preview/")
         self.assertEqual(len(assistant_msg.changed_files), 1)
         self.assertTrue(any(s["id"] == "preview-build" and s["state"] == "done" for s in assistant_msg.steps))
 
@@ -177,15 +177,16 @@ class DevelopPermissionsAndApiTests(TestCase):
         self.assertEqual(check_ok.status_code, 200)
         self.assertTrue(check_ok.data["ok"])
 
-        # Open ticket URL redirects safely
+        # Open ticket URL redirects safely under /preview/
         ticket = preview_cookie.make_preview_ticket(self.staff_user.id)
         enter_res = self.client.get(f"/api/develop/preview/?ticket={ticket}&to=/rooms")
         self.assertEqual(enter_res.status_code, 302)
-        self.assertEqual(enter_res["Location"], "/rooms")
+        self.assertEqual(enter_res["Location"], "/preview/rooms")
 
-        # Unsafe targets fall back to /
-        self.assertEqual(preview_cookie.sanitize_preview_target("//evil.com"), "/")
-        self.assertEqual(preview_cookie.sanitize_preview_target("/develop"), "/")
+        # Unsafe targets fall back to /preview/
+        self.assertEqual(preview_cookie.sanitize_preview_target("//evil.com"), "/preview/")
+        self.assertEqual(preview_cookie.sanitize_preview_target("/develop"), "/preview/")
+        self.assertEqual(preview_cookie.sanitize_preview_target("/preview/login"), "/preview/login")
 
         # Exit clears cookie
         exit_res = self.client.get("/api/develop/preview-exit/?to=/develop")

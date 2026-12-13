@@ -325,14 +325,21 @@ class DevelopDeployView(APIView):
 
 
 def _attach_preview_cookie(response, user_id: int) -> None:
+    # Remove any legacy root-scoped cookie so main `/` tabs are never hijacked by preview.
+    response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
     response.set_cookie(
         key=settings.DEVELOP_PREVIEW_COOKIE_NAME,
         value=make_preview_cookie_value(user_id),
         max_age=settings.DEVELOP_PREVIEW_COOKIE_TTL,
         httponly=True,
         samesite="Lax",
-        path="/",
+        path="/preview",
     )
+
+
+def _clear_preview_cookie(response) -> None:
+    response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/preview", samesite="Lax")
+    response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
 
 
 class DevelopModelsView(APIView):
@@ -348,7 +355,10 @@ class DevelopPreviewSessionView(APIView):
     permission_classes = [IsDevelopStaffUser]
 
     def post(self, request):
-        to_path = sanitize_preview_target(request.data.get("to") if isinstance(request.data, dict) else "/", "/")
+        to_path = sanitize_preview_target(
+            request.data.get("to") if isinstance(request.data, dict) else "/preview/",
+            "/preview/",
+        )
         ticket = make_preview_ticket(request.user.id)
         preview_link = f"/api/develop/preview/?ticket={ticket}&to={to_path}"
         response = Response(
@@ -369,7 +379,7 @@ class DevelopPreviewEnterView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        target = sanitize_preview_target(request.query_params.get("to"), "/")
+        target = sanitize_preview_target(request.query_params.get("to"), "/preview/")
         user_id = None
         if getattr(request, "user", None) and request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
             user_id = request.user.id
@@ -396,12 +406,12 @@ class DevelopPreviewExitView(APIView):
         raw_to = request.query_params.get("to")
         target = raw_to if (raw_to and raw_to.startswith("/") and not raw_to.startswith("//")) else "/develop"
         response = HttpResponseRedirect(target)
-        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        _clear_preview_cookie(response)
         return response
 
     def post(self, request):
         response = Response({"ok": True})
-        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        _clear_preview_cookie(response)
         return response
 
 
@@ -449,14 +459,21 @@ class DevelopRollbackView(APIView):
 
 
 def _attach_preview_cookie(response, user_id: int) -> None:
+    # Remove any legacy root-scoped cookie so main `/` tabs are never hijacked by preview.
+    response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
     response.set_cookie(
         key=settings.DEVELOP_PREVIEW_COOKIE_NAME,
         value=make_preview_cookie_value(user_id),
         max_age=settings.DEVELOP_PREVIEW_COOKIE_TTL,
         httponly=True,
         samesite="Lax",
-        path="/",
+        path="/preview",
     )
+
+
+def _clear_preview_cookie(response) -> None:
+    response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/preview", samesite="Lax")
+    response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
 
 
 class DevelopModelsView(APIView):
@@ -472,7 +489,10 @@ class DevelopPreviewSessionView(APIView):
     permission_classes = [IsDevelopStaffUser]
 
     def post(self, request):
-        to_path = sanitize_preview_target(request.data.get("to") if isinstance(request.data, dict) else "/", "/")
+        to_path = sanitize_preview_target(
+            request.data.get("to") if isinstance(request.data, dict) else "/preview/",
+            "/preview/",
+        )
         ticket = make_preview_ticket(request.user.id)
         preview_link = f"/api/develop/preview/?ticket={ticket}&to={to_path}"
         response = Response(
@@ -493,7 +513,7 @@ class DevelopPreviewEnterView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        target = sanitize_preview_target(request.query_params.get("to"), "/")
+        target = sanitize_preview_target(request.query_params.get("to"), "/preview/")
         user_id = None
         if getattr(request, "user", None) and request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
             user_id = request.user.id
@@ -520,12 +540,12 @@ class DevelopPreviewExitView(APIView):
         raw_to = request.query_params.get("to")
         target = raw_to if (raw_to and raw_to.startswith("/") and not raw_to.startswith("//")) else "/develop"
         response = HttpResponseRedirect(target)
-        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        _clear_preview_cookie(response)
         return response
 
     def post(self, request):
         response = Response({"ok": True})
-        response.delete_cookie(settings.DEVELOP_PREVIEW_COOKIE_NAME, path="/", samesite="Lax")
+        _clear_preview_cookie(response)
         return response
 
 

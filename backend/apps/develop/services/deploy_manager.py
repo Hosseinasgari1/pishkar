@@ -121,9 +121,9 @@ def _deploy_worker(workspace_id: int, deployment_id: int, user_label: str) -> No
                 [resolve_npm_bin(), "run", "build"],
                 cwd=preview_dir / "frontend",
                 env={
-                    "VITE_BASE_PATH": "/",
-                    "VITE_API_BASE_URL": "/api",
-                    "VITE_WS_BASE_PREFIX": "",
+                    "VITE_BASE_PATH": "/preview/",
+                    "VITE_API_BASE_URL": "/preview/api",
+                    "VITE_WS_BASE_PREFIX": "/preview",
                 },
                 timeout=300,
             )

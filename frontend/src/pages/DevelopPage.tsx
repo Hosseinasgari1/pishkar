@@ -59,7 +59,18 @@ function normalizePreviewPath(raw: string): string {
   if (trimmed.startsWith('/develop')) {
     return '/';
   }
+  if (trimmed === '/preview' || trimmed === '/preview/') {
+    return '/';
+  }
+  if (trimmed.startsWith('/preview/')) {
+    return trimmed.slice('/preview'.length) || '/';
+  }
   return trimmed;
+}
+
+function toPreviewUrl(subPath: string): string {
+  const clean = normalizePreviewPath(subPath);
+  return clean === '/' ? '/preview/' : `/preview${clean}`;
 }
 
 export function DevelopPage() {
@@ -87,12 +98,13 @@ export function DevelopPage() {
   const workspaceStatus: DevelopWorkspaceStatus = statusData?.workspace.status || 'idle';
   const isBusy = workspaceStatus !== 'idle';
   const normalizedPath = useMemo(() => normalizePreviewPath(previewPath), [previewPath]);
+  const previewFullUrl = useMemo(() => toPreviewUrl(normalizedPath), [normalizedPath]);
   const iframeSrc = useMemo(() => {
-    const sep = normalizedPath.includes('?') ? '&' : '?';
-    return `${normalizedPath}${sep}_pv=${iframeRefreshKey}`;
-  }, [normalizedPath, iframeRefreshKey]);
+    const sep = previewFullUrl.includes('?') ? '&' : '?';
+    return `${previewFullUrl}${sep}_pv=${iframeRefreshKey}`;
+  }, [previewFullUrl, iframeRefreshKey]);
 
-  const ensurePreviewCookie = useCallback(async (targetPath = '/') => {
+  const ensurePreviewCookie = useCallback(async (targetPath = '/preview/') => {
     try {
       const session = await developApi.createPreviewSession(targetPath);
       setPreviewCookieReady(true);
@@ -136,7 +148,7 @@ export function DevelopPage() {
 
   useEffect(() => {
     void loadInitialData();
-    void ensurePreviewCookie('/');
+    void ensurePreviewCookie('/preview/');
   }, [loadInitialData, ensurePreviewCookie]);
 
   useEffect(() => {
@@ -199,7 +211,7 @@ export function DevelopPage() {
                 : m
             )
           );
-          void ensurePreviewCookie(normalizedPath).then(() => {
+          void ensurePreviewCookie(previewFullUrl).then(() => {
             setIframeRefreshKey((k) => k + 1);
           });
           void loadInitialData();
@@ -207,7 +219,7 @@ export function DevelopPage() {
         }
 
         if (type === 'preview_ready') {
-          void ensurePreviewCookie(normalizedPath).then(() => {
+          void ensurePreviewCookie(previewFullUrl).then(() => {
             setIframeRefreshKey((k) => k + 1);
           });
           void loadInitialData();
@@ -229,7 +241,7 @@ export function DevelopPage() {
     });
 
     return () => ws.close();
-  }, [loadInitialData, ensurePreviewCookie, normalizedPath]);
+  }, [loadInitialData, ensurePreviewCookie, previewFullUrl]);
 
   useEffect(() => {
     if (!isBusy) return;
@@ -348,8 +360,9 @@ export function DevelopPage() {
 
   async function focusLivePreview(targetPath?: string) {
     const nextPath = normalizePreviewPath(targetPath || previewPath);
+    const fullUrl = toPreviewUrl(nextPath);
     setPreviewPath(nextPath);
-    await ensurePreviewCookie(nextPath);
+    await ensurePreviewCookie(fullUrl);
     setActiveRightTab('preview');
     setMobilePane('preview');
     setIframeRefreshKey((k) => k + 1);
@@ -357,8 +370,9 @@ export function DevelopPage() {
 
   async function openPreviewInNewTab(targetPath?: string) {
     const nextPath = normalizePreviewPath(targetPath || previewPath);
-    const session = await ensurePreviewCookie(nextPath);
-    const url = session?.preview_url || nextPath;
+    const fullUrl = toPreviewUrl(nextPath);
+    const session = await ensurePreviewCookie(fullUrl);
+    const url = session?.preview_url || fullUrl;
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
@@ -396,7 +410,7 @@ export function DevelopPage() {
               استودیو توسعه زنده (/develop)
             </h1>
             <p className="dev-subtitle">
-              تغییر کد با Antigravity، تست زنده با کوکی امضاشده روی همین دامنه و انتشار نهایی
+              تغییر کد با Antigravity، تست زنده در محیط ایزوله /preview/ و انتشار نهایی
             </p>
           </div>
           <div className="dev-badges">
@@ -677,7 +691,7 @@ export function DevelopPage() {
                             <button
                               type="button"
                               className="dev-preview-cta"
-                              onClick={() => void openPreviewInNewTab(msg.preview_url || '/')}
+                              onClick={() => void openPreviewInNewTab(msg.preview_url || '/preview/')}
                             >
                               <ExternalLink size={13} />
                               باز کردن در تب جدید

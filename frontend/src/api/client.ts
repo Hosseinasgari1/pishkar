@@ -15,10 +15,6 @@ export function registerAuthExpiredHandler(handler: () => void): void {
   onAuthExpiredHandler = handler;
 }
 
-function isDevelopHostPage(): boolean {
-  return typeof window !== 'undefined' && window.location.pathname.startsWith('/develop');
-}
-
 export async function refreshAccessToken(): Promise<string | null> {
   if (activeRefreshPromise) {
     return activeRefreshPromise;
@@ -26,14 +22,10 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   activeRefreshPromise = (async () => {
     try {
-      const headers: Record<string, string> = {};
-      if (isDevelopHostPage()) {
-        headers['X-Pishkar-Main'] = '1';
-      }
       const response = await axios.post<{ access: string }>(
         `${API_BASE_URL}/auth/token/refresh/`,
         {},
-        { withCredentials: true, headers }
+        { withCredentials: true }
       );
       const nextAccess = response.data.access;
       setAccessToken(nextAccess);
@@ -63,9 +55,6 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
-  }
-  if (isDevelopHostPage()) {
-    config.headers['X-Pishkar-Main'] = '1';
   }
   return config;
 });

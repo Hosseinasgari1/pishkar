@@ -103,18 +103,18 @@ fi
   cd "$PREVIEW_DIR/backend"
   DB_ENGINE=sqlite \
   SQLITE_PATH="$PREVIEW_DIR/backend/data/db.sqlite3" \
-  STATIC_URL=/static/ \
-  MEDIA_URL=/media/ \
+  STATIC_URL=/preview/static/ \
+  MEDIA_URL=/preview/media/ \
   "$APP_DIR/backend/.venv/bin/python" manage.py migrate --noinput
-  STATIC_URL=/static/ \
+  STATIC_URL=/preview/static/ \
   "$APP_DIR/backend/.venv/bin/python" manage.py collectstatic --noinput
 )
 
 (
   cd "$PREVIEW_DIR/frontend"
-  VITE_BASE_PATH=/ \
-  VITE_API_BASE_URL=/api \
-  VITE_WS_BASE_PREFIX= \
+  VITE_BASE_PATH=/preview/ \
+  VITE_API_BASE_URL=/preview/api \
+  VITE_WS_BASE_PREFIX=/preview \
   npm run build
 )
 
@@ -136,7 +136,7 @@ ensure_env "DEVELOP_PREVIEW_DIR" "$PREVIEW_DIR"
 ensure_env "DEVELOP_PREVIEW_BRANCH" "$PREVIEW_BRANCH"
 ensure_env "DEVELOP_MAIN_BRANCH" "$MAIN_BRANCH"
 ensure_env "DEVELOP_PREVIEW_PORT" "8001"
-ensure_env "DEVELOP_PREVIEW_PUBLIC_PATH" "/"
+ensure_env "DEVELOP_PREVIEW_PUBLIC_PATH" "/preview/"
 if [ -n "$AGY_BIN" ]; then
   ensure_env "DEVELOP_AGY_BIN" "$AGY_BIN"
 fi
