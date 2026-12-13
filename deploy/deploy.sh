@@ -39,9 +39,12 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat pishkar-backend.service
 fi
 if id "$BACKEND_SVC_USER" >/dev/null 2>&1; then
   if [ "$(id -u)" -eq 0 ]; then
-    chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "$BACKEND_DIR/media" "$BACKEND_DIR/data"
+    chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "$APP_DIR"
+    if [ -d "${APP_DIR}-preview" ]; then
+      chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "${APP_DIR}-preview"
+    fi
   elif command -v sudo >/dev/null 2>&1; then
-    sudo chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "$BACKEND_DIR/media" "$BACKEND_DIR/data" || true
+    sudo chown -R "$BACKEND_SVC_USER:$BACKEND_SVC_USER" "$BACKEND_DIR/media" "$BACKEND_DIR/data" "$BACKEND_DIR/staticfiles" "$FRONTEND_DIR/dist" "$FRONTEND_DIR/node_modules" || true
   fi
 fi
 
