@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pishkar-pwa-v1';
+const CACHE_NAME = 'pishkar-pwa-v2';
 const APP_SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -28,11 +28,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept API, media, or admin endpoints
+  // Never intercept API, media, admin, develop, or preview endpoints
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/media/') ||
-    url.pathname.startsWith('/admin/')
+    url.pathname.startsWith('/admin/') ||
+    url.pathname.startsWith('/develop') ||
+    url.pathname.startsWith('/preview')
   ) {
     return;
   }
