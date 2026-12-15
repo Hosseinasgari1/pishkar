@@ -24,6 +24,7 @@ import {
 import { Link } from 'react-router-dom';
 import { createReconnectingWebSocket } from '../api/chatWs';
 import { extractApiErrorMessage } from '../api/client';
+import { DevelopMarkdown } from '../components/DevelopMarkdown';
 import {
   developApi,
   DevelopDeploymentItem,
@@ -673,7 +674,17 @@ export function DevelopPage() {
                     )}
 
                     <div className="dev-msg-bubble">
-                      {msg.content || (msg.status === 'streaming' ? 'در حال پردازش...' : '')}
+                      {msg.role === 'assistant' ? (
+                        msg.content ? (
+                          <DevelopMarkdown content={msg.content} />
+                        ) : msg.status === 'streaming' ? (
+                          'در حال پردازش...'
+                        ) : (
+                          ''
+                        )
+                      ) : (
+                        msg.content || (msg.status === 'streaming' ? 'در حال پردازش...' : '')
+                      )}
                     </div>
 
                     {msg.role === 'assistant' &&

@@ -351,6 +351,109 @@
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-bottom-left-radius: 4px;
+  white-space: normal;
+}
+
+.dev-md-root {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  line-height: 1.7;
+}
+
+.dev-md-p {
+  margin: 0;
+}
+
+.dev-md-h {
+  font-weight: 700;
+  color: var(--text);
+  margin-top: 0.3rem;
+}
+
+.dev-md-h1 {
+  font-size: 1.08rem;
+}
+
+.dev-md-h2 {
+  font-size: 1rem;
+}
+
+.dev-md-h3,
+.dev-md-h4 {
+  font-size: 0.94rem;
+}
+
+.dev-md-list {
+  margin: 0.15rem 0;
+  padding-right: 1.25rem;
+  padding-left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.dev-md-code,
+.dev-md-file {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8em;
+  padding: 0.08rem 0.4rem;
+  border-radius: 6px;
+  background: #e2e8f0;
+  color: #0f172a;
+  unicode-bidi: isolate;
+  vertical-align: baseline;
+}
+
+.dev-md-file {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.dev-md-codeblock {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f172a;
+  color: #e2e8f0;
+  margin: 0.25rem 0;
+}
+
+.dev-md-code-lang {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  padding: 0.3rem 0.75rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.dev-md-codeblock pre {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.dev-md-quote {
+  margin: 0.2rem 0;
+  padding: 0.45rem 0.75rem;
+  border-right: 3px solid var(--primary);
+  background: rgba(37, 99, 235, 0.06);
+  border-radius: 8px;
+  color: var(--text-muted);
+}
+
+.dev-md-hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.35rem 0;
+}
+
+.dev-md-link {
+  color: var(--primary);
+  text-decoration: underline;
 }
 
 .dev-msg--system .dev-msg-bubble {
